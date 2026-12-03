@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: ai-voice-receptionist
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: SENT_DM_API_KEY
+        sync: false
+      - key: SENT_DM_WEBHOOK_SECRET
+        sync: false
+      - key: SENT_VOICE_AGENT_ID
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: anthropic
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: BUSINESS_NAME
+        value: Maple Street Dental
+      - key: BUSINESS_TIMEZONE
+        value: America/New_York
+      - key: FRONT_DESK_NUMBER
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"

@@ -1,0 +1,15 @@
+# Going live
+
+Run `python -m receptionist.cli doctor` after each step. It tests the real account and says what is missing. Pick the mode first: always on (`VOICE_MODE=connect`, the default) for Render or Docker, or serverless (`VOICE_MODE=serve`) for Vercel. In serverless mode `doctor` also has a Voice endpoint check, which needs `VOICE_MODE=serve`, `SENT_VOICE_SIGNING_SECRET` and, to compare addresses, `PUBLIC_BASE_URL` in the local `.env`. It dials nothing.
+
+1. **Calls enabled.** Sent support must enable phone calls for the account. Email support@sent.dm. Until then an agent can be created, but Sent answers `403` when the app connects.
+2. **A voice number with calls on.** Turn calls on for a number in the Sent dashboard. Leave its callback URL empty, because a callback URL that does not answer makes a browser call fail with `callback_timeout`.
+3. **The voice agent.** Run `python -m receptionist.cli agent create`. It creates a text agent with the tools `hangup` and `transfer`, the front desk as transfer target and fallback, and your call limits. For serverless mode on Vercel, run `python -m receptionist.cli agent create --websocket-url wss://YOUR-PROJECT.vercel.app/voice/ws` instead. The agent then has a `websocket_url`, the call limit is 270 seconds unless `MAX_CALL_SECONDS` is set, and the command prints the signing secret once and saves it as `SENT_VOICE_SIGNING_SECRET`. Set `SENT_VOICE_AGENT_ID` and `SENT_VOICE_SIGNING_SECRET` on Vercel and deploy again.
+4. **The binding.** Run `python -m receptionist.cli number bind <number>`. Sent reads `routes_to` as `agent_pending` first. Calls follow the change within about an hour, so bind early. Test with the Call from your browser card on the admin page, then with a real call.
+5. **The webhook (optional for a first try).** The webhook needs a public HTTPS address and adds the call events and the text statuses. Run `python -m receptionist.cli webhook register https://your-address`. It subscribes to `call` and `message` events and saves the signing secret.
+6. **A language model key.** Set `LLM_PROVIDER` and `LLM_API_KEY`.
+7. **An SMS sender and a template.** Run `python -m receptionist.cli templates`. Until your template is approved the app uses `sent_Appointment_Confirmation_1`.
+8. **US delivery.** Texts to US phones need 10DLC registration.
+9. **Hardening.** Set `ADMIN_PASSWORD`, use HTTPS and Postgres, keep the front desk number current and, in always on mode, run one instance. On Vercel set `TRUST_PROXY=1`.
+
+In always on mode, stopping or redeploying the app closes the WebSocket, and live calls then follow the agent fallback. In serverless mode a connection stays on the deployment that accepted it until the call ends or the function reaches its limit, which is 300 seconds on Hobby and 800 on Pro, so a deploy does not cut a call. Keep `MAX_CALL_SECONDS` below that limit. On Pro, set it to at most 780, run `python -m receptionist.cli agent update` with the same value so the agent has the same limit, and see the Vercel steps in the [README](../README.md#deploy-on-vercel).

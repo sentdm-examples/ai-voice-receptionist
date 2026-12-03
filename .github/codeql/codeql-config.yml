@@ -1,0 +1,4 @@
+name: AI voice receptionist CodeQL configuration
+paths-ignore:
+  - tests
+  - receptionist/static/vendor

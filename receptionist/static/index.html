@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Receptionist</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h3l1.4 4-2 1.4a11 11 0 0 0 5.1 5.1l1.4-2 4 1.4v3a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/></svg>
+        </span>
+        <span id="business">Receptionist</span>
+        <span class="tag">Admin</span>
+      </div>
+      <div class="top-actions">
+        <span id="mode" class="mode"></span>
+        <span id="agent-pill" class="pill" hidden></span>
+        <button type="button" id="signout" class="btn btn-ghost btn-sm" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="frame">
+    <section class="band pad hero" aria-labelledby="title">
+      <div class="rise">
+        <p class="eyebrow">Receptionist</p>
+        <h1 id="title" style="margin-top: 14px">Calls and appointments</h1>
+      </div>
+      <p class="lede rise" style="--d: 2">The assistant answers calls to your Sent number, books appointments and texts a confirmation. This page shows what it did on each call.</p>
+    </section>
+
+    <section class="band tight" aria-label="Counts">
+      <div class="stats">
+        <div class="stat"><span id="stat-calls">0</span><small>Calls today</small></div>
+        <div class="stat"><span id="stat-active">0</span><small>Active calls</small></div>
+        <div class="stat good"><span id="stat-upcoming">0</span><small>Upcoming appointments</small></div>
+        <div class="stat warn" id="stat-failed-card"><span id="stat-failed">0</span><small>Texts need attention</small></div>
+      </div>
+    </section>
+
+    <section class="band pad" aria-labelledby="readiness-title">
+      <div class="section-title">
+        <h2 id="readiness-title">Readiness</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="recheck">Check again</button>
+      </div>
+      <div class="card pad" id="readiness-body" aria-live="polite">
+        <p class="muted">Checking the setup.</p>
+      </div>
+    </section>
+
+    <section class="band pad" aria-labelledby="webcall-title">
+      <div class="section-title">
+        <h2 id="webcall-title">Call from your browser</h2>
+      </div>
+      <div class="card pad webcall">
+        <dl class="webcall-line">
+          <div><dt>Number</dt><dd id="webcall-number">Loading</dd></div>
+          <div><dt>Status</dt><dd id="webcall-status" class="webcall-status" aria-live="polite" data-state="idle">Loading</dd></div>
+        </dl>
+        <div class="webcall-actions">
+          <button type="button" id="webcall-call" class="btn btn-primary" disabled>Call</button>
+          <button type="button" id="webcall-hangup" class="btn btn-ghost" disabled>Hang up</button>
+        </div>
+        <ul class="webcall-notes muted">
+          <li>Allow the microphone when the browser asks.</li>
+          <li>A call from the browser costs a few cents from the Sent balance.</li>
+          <li>Speak in short sentences and pause after each one.</li>
+          <li>The confirmation text goes to the number you call from. In a browser test that is the receptionist's own voice number, so the text fails. The booking is still saved.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band pad" aria-labelledby="calls-title">
+      <div class="section-title">
+        <h2 id="calls-title">Calls</h2>
+        <nav class="tabs" id="call-tabs" aria-label="Filter calls"></nav>
+      </div>
+      <div id="calls" aria-live="polite"><p class="muted">Loading calls.</p></div>
+    </section>
+
+    <section class="band pad" aria-labelledby="appointments-title">
+      <div class="section-title">
+        <h2 id="appointments-title">Appointments</h2>
+        <nav class="tabs" id="appointment-tabs" aria-label="Filter appointments"></nav>
+      </div>
+      <div id="appointments" aria-live="polite"><p class="muted">Loading appointments.</p></div>
+    </section>
+  </main>
+
+  <dialog id="call-dialog" aria-labelledby="call-title">
+    <div class="dialog-head">
+      <h2 id="call-title">Call details</h2>
+      <button type="button" class="icon-btn" id="call-close">Close</button>
+    </div>
+    <div class="dialog-body" id="call-body"></div>
+  </dialog>
+
+  <dialog id="appointment-dialog" aria-labelledby="appointment-title">
+    <div class="dialog-head">
+      <h2 id="appointment-title">Appointment details</h2>
+      <button type="button" class="icon-btn" id="appointment-close">Close</button>
+    </div>
+    <div class="dialog-body" id="appointment-body"></div>
+  </dialog>
+
+  <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+  <script type="module" src="/static/js/dashboard.js"></script>
+</body>
+</html>

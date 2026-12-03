@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 784" width="1100" height="784" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" role="img" aria-label="Sequence of one call: Sent answers and starts a session, the app greets and listens, the model and tools decide, a confirmation text is sent, the call ends and webhooks update the log">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#266df0"/></marker></defs>
+<rect width="1100" height="784" fill="#fdfcfc"/>
+<rect x="16" y="104" width="1068" height="100" rx="12" fill="#f3f5fb"/>
+<circle cx="46" cy="154" r="15" fill="#130f0c"/><text x="46" y="159" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">1</text>
+<text x="72" y="159" fill="#130f0c" font-weight="600">Call answered</text>
+<rect x="16" y="214" width="1068" height="144" rx="12" fill="#f3f5fb"/>
+<circle cx="46" cy="286" r="15" fill="#130f0c"/><text x="46" y="291" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">2</text>
+<text x="72" y="291" fill="#130f0c" font-weight="600">Conversation</text>
+<rect x="16" y="368" width="1068" height="144" rx="12" fill="#f3f5fb"/>
+<circle cx="46" cy="440" r="15" fill="#130f0c"/><text x="46" y="445" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">3</text>
+<text x="72" y="445" fill="#130f0c" font-weight="600">Model and tools</text>
+<rect x="16" y="522" width="1068" height="100" rx="12" fill="#f3f5fb"/>
+<circle cx="46" cy="572" r="15" fill="#130f0c"/><text x="46" y="577" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">4</text>
+<text x="72" y="577" fill="#130f0c" font-weight="600">Confirmation text</text>
+<rect x="16" y="632" width="1068" height="56" rx="12" fill="#f3f5fb"/>
+<circle cx="46" cy="660" r="15" fill="#130f0c"/><text x="46" y="665" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">5</text>
+<text x="72" y="665" fill="#130f0c" font-weight="600">Goodbye</text>
+<rect x="16" y="698" width="1068" height="56" rx="12" fill="#f3f5fb"/>
+<circle cx="46" cy="726" r="15" fill="#130f0c"/><text x="46" y="731" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">6</text>
+<text x="72" y="731" fill="#130f0c" font-weight="600">Call log</text>
+<line x1="250" y1="76" x2="250" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="470" y1="76" x2="470" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="690" y1="76" x2="690" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="860" y1="76" x2="860" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="1005" y1="76" x2="1005" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
+<rect x="190.0" y="24" width="120" height="46" rx="12" fill="#130f0c"/><text x="250" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Caller</text>
+<rect x="410.0" y="24" width="120" height="46" rx="12" fill="#130f0c"/><text x="470" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Sent</text>
+<rect x="605.0" y="24" width="170" height="46" rx="12" fill="#130f0c"/><text x="690" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Receptionist app</text>
+<rect x="795.0" y="24" width="130" height="46" rx="12" fill="#130f0c"/><text x="860" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Language model</text>
+<rect x="950.0" y="24" width="110" height="46" rx="12" fill="#130f0c"/><text x="1005" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Database</text>
+<line x1="256" y1="141.68" x2="464" y2="141.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="360.0" y="133.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Dials the Sent number</text>
+<line x1="476" y1="185.68" x2="684" y2="185.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="580.0" y="177.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">session.start with the caller ID</text>
+<line x1="684" y1="251.68" x2="476" y2="251.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="580.0" y="243.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">agent.say with the greeting</text>
+<line x1="256" y1="295.68" x2="464" y2="295.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="360.0" y="287.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Says what they need</text>
+<line x1="476" y1="339.68" x2="684" y2="339.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="580.0" y="331.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">user.said with the transcript</text>
+<line x1="696" y1="405.68" x2="854" y2="405.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="775.0" y="397.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Messages and tools</text>
+<line x1="854" y1="449.68" x2="696" y2="449.68" stroke="#266df0" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<text x="775.0" y="441.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Text and tool calls</text>
+<line x1="696" y1="493.68" x2="999" y2="493.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="847.5" y="485.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Rules checked, appointment saved</text>
+<line x1="684" y1="559.68" x2="476" y2="559.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="580.0" y="551.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">POST /v3/messages with an idempotency key</text>
+<line x1="464" y1="603.68" x2="256" y2="603.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="360.0" y="595.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">The confirmation text arrives</text>
+<line x1="684" y1="669.68" x2="476" y2="669.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
+<text x="580.0" y="661.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">agent.say goodbye, then the hangup tool</text>
+<line x1="476" y1="735.68" x2="684" y2="735.68" stroke="#266df0" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
+<text x="580.0" y="727.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">call.* and message.* webhooks update the log</text>
+</svg>

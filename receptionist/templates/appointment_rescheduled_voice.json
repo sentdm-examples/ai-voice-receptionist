@@ -1,0 +1,62 @@
+{
+  "name": "appointment_rescheduled_voice",
+  "category": "UTILITY",
+  "language": "en_US",
+  "submit_for_review": true,
+  "definition": {
+    "body": {
+      "multiChannel": {
+        "type": "text",
+        "template": "Hi {{0:variable}}, your appointment at {{1:variable}} has moved to {{2:variable}} at {{3:variable}}. Service: {{4:variable}}. Call us if you need to change it.",
+        "variables": [
+          {
+            "id": 0,
+            "name": "customer_name",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "Emily"
+            }
+          },
+          {
+            "id": 1,
+            "name": "business_name",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "Maple Street Dental"
+            }
+          },
+          {
+            "id": 2,
+            "name": "appointment_date",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "Nov 28, 2026"
+            }
+          },
+          {
+            "id": 3,
+            "name": "appointment_time",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "11:00 AM"
+            }
+          },
+          {
+            "id": 4,
+            "name": "service_name",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "Checkup and cleaning"
+            }
+          }
+        ]
+      }
+    },
+    "definitionVersion": "1.0"
+  }
+}

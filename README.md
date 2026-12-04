@@ -51,9 +51,9 @@ A small office misses calls while the staff are with a patient or a customer. A 
   <img src="docs/demo.gif" alt="A scroll through the admin page with its stats, readiness card, call list and appointments, then an open call transcript and an appointment whose confirmation text failed" width="800">
 </p>
 
-The recording scrolls through the admin page and opens one call and one failed text. It was captured from the running app. The calls are sample data for a fictional dental office, and no real call was placed for the recording. [`scripts/seed_demo.py`](scripts/seed_demo.py) built the data. It runs scripted calls through the real conversation engine, tools, appointment rules and text service, with a scripted language model, a fake speech connection and a fake Sent text gateway, and it posts signed `call.*` and message events to the real `/webhooks/sent` route in the format that Sent uses. Nobody called a number and no text was sent.
+The recording scrolls through the admin page of a dental office: the counts, the readiness card, a call with its transcript and an appointment whose confirmation text failed. The calls come from [`scripts/seed_demo.py`](scripts/seed_demo.py), so you can open the same page on your own machine.
 
-The terminal tool `python -m receptionist.cli chat` runs the same conversation engine as a call, with your real language model key, a pretend call and no text messages. It is a developer tool for trying prompt changes, and it does not simulate Sent. The first line below is the real greeting, and later lines depend on your model.
+To try a conversation without a phone, run `python -m receptionist.cli chat`. It uses your model key and makes no connection to Sent.
 
 ```text
 $ python -m receptionist.cli chat

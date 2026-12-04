@@ -254,17 +254,19 @@ def webhook_command(settings: Settings, admin: SentAdmin, action: str, address: 
 
 
 def templates_command(settings: Settings, admin: SentAdmin, gateway: SmsGateway) -> int:
-    existing = gateway.template_statuses()
+    statuses = dict(gateway.template_statuses())
     folder = resources.files("receptionist").joinpath("templates")
     for entry in sorted(folder.iterdir(), key=lambda item: item.name):
         if not entry.name.endswith(".json"):
             continue
         definition = json.loads(entry.read_text(encoding="utf-8"))
-        if definition["name"] in existing:
-            _say(f"{definition['name']}: already exists, skipped")
+        name = definition["name"]
+        if name in statuses:
+            _say(f"{name}: already exists, skipped")
             continue
-        _say(f"{definition['name']}: created, status {admin.create_template(definition)}")
-    statuses = existing if existing else gateway.template_statuses()
+        created_status = admin.create_template(definition)
+        statuses[name] = created_status
+        _say(f"{name}: created, status {created_status}")
     missing = False
     for label, candidates in (
         ("Confirmation", settings.confirmation_candidates()),

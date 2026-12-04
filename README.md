@@ -121,7 +121,7 @@ The assistant books, reschedules and cancels by voice, texts the confirmation to
 | Sent conformance harness | The harness in [sentdm/sent-dm-voice-protocol](https://github.com/sentdm/sent-dm-voice-protocol) (protocol 1.0.0, 17 scenarios) was run against the app in always on mode, with a made up key and no connection to Sent. The app connected, the harness accepted the handshake, and 1 scenario passed (the heartbeat). The other 16 failed at the first step that expects the fixed reply of the SDK's own conformance agent, such as `Hello from the conformance agent.` or the `echo` command, which a receptionist that greets as Maple Street Dental does not give. The frames the app sent passed the harness's schema checks, but that does not make the run a pass. The harness only listens for an agent that connects out and says that Sent dialing a `websocket_url` with a signed handshake is not covered, so the `/voice/ws` route could not be tested with it. |
 | Language model | Anthropic Messages API or any OpenAI compatible endpoint, over `httpx` |
 | Storage | SQLAlchemy 2 on SQLite, or Postgres when `DATABASE_URL` is set. Serverless mode needs Postgres |
-| Checks | Ruff, mypy strict, pytest (940 tests), a prose check, pip-audit, CodeQL |
+| Checks | Ruff, mypy strict, pytest (941 tests), a prose check, pip-audit, CodeQL |
 
 ## Prerequisites
 

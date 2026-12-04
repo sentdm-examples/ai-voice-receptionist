@@ -408,6 +408,18 @@ def test_templates_creates_what_is_missing_and_reports_the_state(
     assert code == 0
 
 
+def test_templates_summary_counts_the_templates_it_just_created(
+    server: StandIn, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server.on("GET", "/v3/templates", page("templates", [{"name": "unrelated_template", "status": "APPROVED"}]))
+    server.on("POST", "/v3/templates", ok({"name": "x", "status": "APPROVED"}, 201))
+    code, out, _ = run(server, "templates", capsys=capsys)
+    assert "appointment_confirmation_voice: created, status APPROVED" in out
+    assert "Confirmation: appointment_confirmation_voice" in out
+    assert "Reschedule: appointment_rescheduled_voice" in out
+    assert code == 0
+
+
 def test_templates_skips_existing_names_and_fails_when_nothing_is_approved(
     server: StandIn, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -68,12 +68,12 @@ The app speaks the Sent voice protocol in one of two ways. Always on, it holds o
 
 ![Sequence of one call](docs/flow.svg)
 
-1. **Call answered.** Sent answers a call to a bound number and sends `session.start` to this app. In always on mode the frame arrives on the WebSocket that the app holds open. In serverless mode Sent first opens a WebSocket to `/voice/ws`, signs the handshake with the agent's signing secret, and closes it after `session.end`.
-2. **Conversation.** The app says the greeting. Each `user.said` frame becomes a turn for the language model.
-3. **Model and tools.** The model answers with text and tool calls. The app runs the tools, which enforce the rules, and returns plain text results.
-4. **Confirmation text.** A booking writes the appointment and its units in one transaction, then sends the text with an idempotency key built from the appointment id.
-5. **Goodbye.** The model says goodbye and calls `end_call`, which sends the `hangup` tool after the goodbye has played.
-6. **Call log.** Sent posts `call.*` and message events to the webhook, which update the call log and the text status.
+1. **The call starts.** A caller dials a bound number. Sent sends `session.start` to the app. In always on mode it arrives on the WebSocket that the app holds open. In serverless mode Sent first opens a WebSocket to `/voice/ws` and signs the handshake with the agent's signing secret. Sent closes it after `session.end`.
+2. **The app greets.** It says the greeting. Each `user.said` frame becomes a turn for the language model.
+3. **The model decides.** It answers with text and tool calls. The app runs the tools, which enforce the rules, and returns plain text results.
+4. **The app books.** A booking writes the appointment and its units in one transaction. Then the app sends the confirmation text with an idempotency key built from the appointment id.
+5. **The call ends.** The model says goodbye and calls `end_call`. The `hangup` tool runs after the goodbye has played.
+6. **The log updates.** Sent posts `call.*` and message events to the webhook. They update the call log and the text status.
 
 | Part | File |
 | --- | --- |

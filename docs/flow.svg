@@ -3,22 +3,22 @@
 <rect width="1100" height="784" fill="#fdfcfc"/>
 <rect x="16" y="104" width="1068" height="100" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="154" r="15" fill="#130f0c"/><text x="46" y="159" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">1</text>
-<text x="72" y="159" fill="#130f0c" font-weight="600">Call answered</text>
+<text x="72" y="159" fill="#130f0c" font-weight="600">The call starts</text>
 <rect x="16" y="214" width="1068" height="144" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="286" r="15" fill="#130f0c"/><text x="46" y="291" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">2</text>
-<text x="72" y="291" fill="#130f0c" font-weight="600">Conversation</text>
+<text x="72" y="291" fill="#130f0c" font-weight="600">The app greets</text>
 <rect x="16" y="368" width="1068" height="144" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="440" r="15" fill="#130f0c"/><text x="46" y="445" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">3</text>
-<text x="72" y="445" fill="#130f0c" font-weight="600">Model and tools</text>
+<text x="72" y="445" fill="#130f0c" font-weight="600">The model decides</text>
 <rect x="16" y="522" width="1068" height="100" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="572" r="15" fill="#130f0c"/><text x="46" y="577" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">4</text>
-<text x="72" y="577" fill="#130f0c" font-weight="600">Confirmation text</text>
+<text x="72" y="577" fill="#130f0c" font-weight="600">The app books</text>
 <rect x="16" y="632" width="1068" height="56" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="660" r="15" fill="#130f0c"/><text x="46" y="665" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">5</text>
-<text x="72" y="665" fill="#130f0c" font-weight="600">Goodbye</text>
+<text x="72" y="665" fill="#130f0c" font-weight="600">The call ends</text>
 <rect x="16" y="698" width="1068" height="56" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="726" r="15" fill="#130f0c"/><text x="46" y="731" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">6</text>
-<text x="72" y="731" fill="#130f0c" font-weight="600">Call log</text>
+<text x="72" y="731" fill="#130f0c" font-weight="600">The log updates</text>
 <line x1="250" y1="76" x2="250" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
 <line x1="470" y1="76" x2="470" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
 <line x1="690" y1="76" x2="690" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>

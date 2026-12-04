@@ -21,7 +21,7 @@ pytest
 pip-audit
 ```
 
-`pytest` runs on SQLite. To run the same tests on Postgres, start a database and set `TEST_DATABASE_URL`, for example `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/receptionist_test pytest`. The tests drop and recreate the app tables in that database. The suite needs no Sent key and no language model key.
+`pytest` runs on SQLite, and two tests are skipped there because they need a real Postgres server: they start eight app instances at once and check that the tables are created without a race. To run every test, start a database and set `TEST_DATABASE_URL`, for example `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/receptionist_test pytest`. Nothing is skipped then. CI runs the suite both ways. The tests drop and recreate the app tables in that database. The suite needs no Sent key and no language model key.
 
 The prose check fails on dashes, stock marketing words, "not just X but Y" phrasing, placeholder names and bold-label bullets. It is a local pattern check and not a statistical AI detector. Add `lint-prose: ignore` to a line that has to stay as it is.
 

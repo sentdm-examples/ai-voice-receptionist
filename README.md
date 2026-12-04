@@ -387,39 +387,102 @@ Go-live checklist: set `ADMIN_PASSWORD`, serve over HTTPS, use Postgres or a per
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fsentdm-examples%2Fai-voice-receptionist&env=SENT_DM_API_KEY%2CLLM_API_KEY%2CADMIN_PASSWORD&envDescription=The%20Sent%20API%20key%2C%20a%20language%20model%20key%20and%20an%20admin%20password%20of%20at%20least%2010%20characters&envLink=https%3A%2F%2Fgithub.com%2Fsentdm-examples%2Fai-voice-receptionist%23configuration&project-name=ai-voice-receptionist&repository-name=ai-voice-receptionist)
 
-Vercel runs the app as one Python function from [`app.py`](app.py), configured by [`vercel.json`](vercel.json). Sent dials `wss://YOUR-PROJECT.vercel.app/voice/ws` for each call, and the function holds that WebSocket until the call ends.
+Vercel runs the app as one Python function. For every call, Sent opens a WebSocket to `wss://YOUR-PROJECT.vercel.app/voice/ws`, and the function keeps it open until the call ends.
 
-1. **Deploy.** Click the button. Vercel copies the repository to your Git account and asks for `SENT_DM_API_KEY`, `LLM_API_KEY` and `ADMIN_PASSWORD`. Until Postgres is added, the first deployment answers every request with `503` and a message that names the missing `DATABASE_URL`.
-2. **Add Postgres.** In the project, open the Storage tab, create a Neon Postgres database and connect it to the project. Vercel sets `DATABASE_URL`, `POSTGRES_URL` and related variables, and the app uses the first of `DATABASE_URL`, `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING` that is set. The tables are created on the first request. Redeploy from the Deployments tab. Put the function and the database in the same region.
-3. **Note the production address.** It looks like `https://YOUR-PROJECT.vercel.app`. Use the production domain for the agent and not a preview address, because Deployment Protection can answer a preview address with a sign-in page that Sent cannot pass.
-4. **Create the agent.** On your own computer, clone the repository, run `pip install -e ".[dev]"` and `cp .env.example .env`, and set `SENT_DM_API_KEY`, `FRONT_DESK_NUMBER` and the business settings that you also set on Vercel. Then run the command below. It saves `SENT_VOICE_AGENT_ID` and `SENT_VOICE_SIGNING_SECRET` to `.env` with owner-only permissions and prints the secret once. Sent shows the secret only at this point. `python -m receptionist.cli agent rotate-secret` makes a new one.
+You need a Vercel account, a Sent account with calls enabled and about ten minutes.
 
-   ```bash
-   python -m receptionist.cli agent create --websocket-url wss://YOUR-PROJECT.vercel.app/voice/ws
-   ```
+### 1. Deploy
 
-5. **Set the agent variables on Vercel.** In Settings, Environment Variables, add `SENT_VOICE_AGENT_ID` and `SENT_VOICE_SIGNING_SECRET` with the values from `.env`, then redeploy. `VOICE_MODE` needs no value, because the mode is `serve` on Vercel.
-6. **Bind a number.** The command below sends the calls of one of your voice numbers to the agent.
+Click the button and fill in the three values it asks for:
 
-   ```bash
-   python -m receptionist.cli number bind +12125550123
-   ```
+- `SENT_DM_API_KEY`
+- `LLM_API_KEY`
+- `ADMIN_PASSWORD`, at least 10 characters
 
-7. **Register the webhook (optional).** Run `python -m receptionist.cli templates` and `python -m receptionist.cli webhook register https://YOUR-PROJECT.vercel.app`, add the `SENT_DM_WEBHOOK_SECRET` that it saved to `.env` on Vercel and redeploy. The webhook adds the call events and the text statuses, and it finishes a call that a function limit cut off.
-8. **Check the setup.** Add `VOICE_MODE=serve` and `PUBLIC_BASE_URL=https://YOUR-PROJECT.vercel.app` to the local `.env` and run `python -m receptionist.cli doctor`. The Voice endpoint check confirms that the secret is set and that the agent dials this address. `doctor` dials nothing. The readiness card on the deployed page runs the same check with the address that Vercel provides, and `PUBLIC_BASE_URL` covers a custom domain.
-9. **Try it.** Open the production address, sign in with the admin password and click **Call** in the Call from your browser card.
+The first deploy shows a 503 error that says `DATABASE_URL` is missing. That is expected, and the next step fixes it.
 
-| Variable on Vercel | Value |
+### 2. Add a database
+
+Vercel keeps no files between requests, so the app stores its data in Postgres.
+
+1. Open the **Storage** tab of the project.
+2. Create a **Neon** Postgres database and connect it to the project.
+3. Redeploy from the **Deployments** tab.
+
+Vercel sets `DATABASE_URL` and `POSTGRES_URL` for you, and the app creates its tables on the first request. Pick the same region for the database and the function, so each query stays fast.
+
+### 3. Create the agent
+
+Run this on your own computer. Use the production address of your project, not a preview address. Vercel's Deployment Protection puts a sign-in page in front of previews, and Sent cannot get past it.
+
+```bash
+git clone https://github.com/sentdm-examples/ai-voice-receptionist.git
+cd ai-voice-receptionist
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+```
+
+Open `.env` and set `SENT_DM_API_KEY`, `FRONT_DESK_NUMBER` and your business details. Then create the agent:
+
+```bash
+python -m receptionist.cli agent create --websocket-url wss://YOUR-PROJECT.vercel.app/voice/ws
+```
+
+The command writes `SENT_VOICE_AGENT_ID` and `SENT_VOICE_SIGNING_SECRET` to `.env`. It never prints the secret, and Sent shows it only once. If you lose it, `python -m receptionist.cli agent rotate-secret` makes a new one.
+
+### 4. Give Vercel the agent settings
+
+In the project, open **Settings**, then **Environment Variables**. Add the variables below and redeploy.
+
+| Variable | Value |
 | --- | --- |
-| `SENT_DM_API_KEY`, `LLM_API_KEY`, `ADMIN_PASSWORD` | Asked for by the button. |
-| `DATABASE_URL` or `POSTGRES_URL` | Set by the Postgres integration. |
-| `SENT_VOICE_AGENT_ID`, `SENT_VOICE_SIGNING_SECRET` | From `agent create`, step 4. |
-| `SENT_DM_WEBHOOK_SECRET` | From `webhook register`, step 7. |
-| `TRUST_PROXY` | `1`, so the login lockout and the secure cookie use the address and scheme that Vercel forwards. |
-| `FRONT_DESK_NUMBER`, `BUSINESS_NAME`, `BUSINESS_TIMEZONE`, `BUSINESS_HOURS`, `SERVICES`, `LLM_PROVIDER` | The business and the model, as in `.env.example`. |
-| `MAX_CALL_SECONDS` | Optional. 270 when empty. |
+| `SENT_VOICE_AGENT_ID` | From `.env`. |
+| `SENT_VOICE_SIGNING_SECRET` | From `.env`. |
+| `TRUST_PROXY` | `1`. The login lockout and the secure cookie then use the address that Vercel forwards. |
+| `FRONT_DESK_NUMBER`, `BUSINESS_NAME`, `BUSINESS_TIMEZONE`, `BUSINESS_HOURS`, `SERVICES`, `LLM_PROVIDER` | Your business and model, as in `.env.example`. |
+| `MAX_CALL_SECONDS` | Optional. Calls last 270 seconds when empty. |
 
-A function stops after 300 seconds on the Hobby plan and after 800 seconds on Pro, and `vercel.json` sets `maxDuration` to `max`, which is the limit of the plan. A cold start adds a moment to the handshake, and Sent declines a handshake that is not accepted within 5 seconds, so a call that arrives on a cold function can follow the fallback of the agent.
+You do not need to set `VOICE_MODE`. On Vercel it is `serve` automatically.
+
+### 5. Bind a number
+
+Send the calls of one of your voice numbers to the agent:
+
+```bash
+python -m receptionist.cli number bind +12125550123
+```
+
+### 6. Try it
+
+Open the production address, sign in with the admin password and click **Call** in the Call from your browser card. A call to a new binding can take up to an hour to start routing.
+
+### Optional: the webhook
+
+The webhook adds Sent's call events and the status of each text to the call log. It also closes a call that the function limit cut off.
+
+```bash
+python -m receptionist.cli templates
+python -m receptionist.cli webhook register https://YOUR-PROJECT.vercel.app
+```
+
+The second command saves `SENT_DM_WEBHOOK_SECRET` to `.env`. Add it to the Vercel variables and redeploy.
+
+### Optional: check the setup
+
+Add `VOICE_MODE=serve` and `PUBLIC_BASE_URL=https://YOUR-PROJECT.vercel.app` to the local `.env`, then run:
+
+```bash
+python -m receptionist.cli doctor
+```
+
+The **Voice endpoint** check confirms that the secret is set and that the agent dials your address. It does not place a call. The readiness card on the deployed page runs the same check. Set `PUBLIC_BASE_URL` there only if you use a custom domain.
+
+### Call length
+
+A function stops after 300 seconds on the Hobby plan and after 800 seconds on Pro. `vercel.json` sets `maxDuration` to `max`, which is the limit of your plan. The app starts wrapping up the call 20 seconds before it.
+
+A function that has been idle needs a moment to wake up. Sent gives up on a connection that is not accepted within 5 seconds, and the call then follows the agent's fallback number.
 
 ## Requirements
 

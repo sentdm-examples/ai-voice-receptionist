@@ -33,7 +33,7 @@ text { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; fil
 <text x="80" y="250" class="h h2">that books by phone</text>
 <text x="80" y="302" class="sub">Answers the call, books the visit</text>
 <text x="80" y="332" class="sub">and texts a confirmation.</text>
-
+<g transform="translate(-32 0)">
 <rect x="690" y="40" width="260" height="320" rx="32" fill="#130f0c"/>
 <text x="720" y="78" class="mono w" style="font-size:12px;letter-spacing:1.4px;fill:#9db9ff">AI RECEPTIONIST</text>
 <text x="720" y="102" class="w" style="font-size:18px;font-weight:600">Maple Street Dental</text>
@@ -80,15 +80,19 @@ text { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; fil
 <path d="M954 200 H984" stroke="#266df0" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round" fill="none"/>
 <path d="M980 195 l6 5 l-6 5" stroke="#266df0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 
-<rect x="992" y="62" width="240" height="116" rx="18" fill="#fff" stroke="#266df0" stroke-width="1.6"/>
-<circle cx="1026" cy="98" r="16" fill="#e7f0ff"/>
-<path d="M1018 98 l6 6 l11 -12" fill="none" stroke="#266df0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="1052" y="95" style="font-size:19px;font-weight:600">Booked</text>
-<text x="1052" y="115" style="font-size:14px;fill:#4a4540">Checkup and cleaning</text>
+<rect x="992" y="40" width="240" height="144" rx="18" fill="#fff" stroke="#266df0" stroke-width="1.6"/>
+<circle cx="1028" cy="82" r="16" fill="#e7f0ff"/>
+<path d="M1020 82 l6 6 l11 -12" fill="none" stroke="#266df0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1054" y="80" style="font-size:19px;font-weight:600">Booked</text>
+<text x="1054" y="100" style="font-size:14px;fill:#4a4540">Checkup and cleaning</text>
+<path d="M1012 122 H1212" stroke="#ebe9e9"/>
 <text x="1012" y="152" class="mono" style="font-size:12.5px;fill:#6b6560">Thu 10:00 AM · Emily Carter</text>
 
-<rect x="992" y="204" width="240" height="116" rx="18" fill="#fff" stroke="#dedcdc"/>
-<text x="1012" y="232" class="mono" style="font-size:12px;letter-spacing:1.2px;fill:#6b6560">TEXT MESSAGE SENT</text>
-<text x="1012" y="262" style="font-size:15px">Your cleaning is booked for</text>
-<text x="1012" y="284" style="font-size:15px">Thu 10:00 AM. See you then.</text>
+<rect x="992" y="216" width="240" height="144" rx="18" fill="#fff" stroke="#dedcdc"/>
+<text x="1012" y="250" class="mono" style="font-size:12px;letter-spacing:1.2px;fill:#6b6560">TEXT MESSAGE SENT</text>
+<text x="1012" y="288" style="font-size:15px">Your cleaning is booked for</text>
+<text x="1012" y="310" style="font-size:15px">Thu 10:00 AM. See you then.</text>
+<path d="M1012 326 H1212" stroke="#ebe9e9"/>
+<text x="1012" y="348" class="mono" style="font-size:12px;fill:#6b6560">to +1 415 555 0142</text>
+</g>
 </svg>

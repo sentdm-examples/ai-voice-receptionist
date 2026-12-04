@@ -24,6 +24,7 @@
 - One active appointment per caller number. A past appointment stops counting.
 - Names are limited to 2 to 30 letters with spaces, hyphens, apostrophes and periods.
 - A call can send at most three texts.
+- `find_slots`, `book_appointment` and `reschedule_appointment` take an optional `weekday` next to the date. When the weekday the caller said does not match the date, the tool changes nothing and tells the model the real weekday of that date. Results name the weekday and the date in words, for example Tuesday, December 8.
 
 ## Language model
 

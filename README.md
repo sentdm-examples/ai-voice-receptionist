@@ -118,9 +118,10 @@ The assistant books, reschedules and cancels by voice, texts the confirmation to
 | Web | FastAPI and uvicorn, static HTML and plain JavaScript modules |
 | Voice | `sentdm-voice-agents==0.2.0`, a text session with voice `emma` and language `en-US` |
 | Messages | `sentdm==0.57.0` |
+| Sent conformance harness | The harness in [sentdm/sent-dm-voice-protocol](https://github.com/sentdm/sent-dm-voice-protocol) (protocol 1.0.0, 17 scenarios) was run against the app in always on mode, with a made up key and no connection to Sent. The app connected, the harness accepted the handshake, and 1 scenario passed (the heartbeat). The other 16 failed at the first step that expects the fixed reply of the SDK's own conformance agent, such as `Hello from the conformance agent.` or the `echo` command, which a receptionist that greets as Maple Street Dental does not give. The frames the app sent passed the harness's schema checks, but that does not make the run a pass. The harness only listens for an agent that connects out and says that Sent dialing a `websocket_url` with a signed handshake is not covered, so the `/voice/ws` route could not be tested with it. |
 | Language model | Anthropic Messages API or any OpenAI compatible endpoint, over `httpx` |
 | Storage | SQLAlchemy 2 on SQLite, or Postgres when `DATABASE_URL` is set. Serverless mode needs Postgres |
-| Checks | Ruff, mypy strict, pytest (913 tests), a prose check, pip-audit, CodeQL |
+| Checks | Ruff, mypy strict, pytest (940 tests), a prose check, pip-audit, CodeQL |
 
 ## Prerequisites
 
@@ -249,6 +250,7 @@ The second command listens on port 8000 and takes `--port` to change it. The scr
 | --- | --- |
 | Caller wants a time | `find_slots` returns real free times in the business time zone, and the model offers at most three. |
 | Caller dictates another mobile number | `book_appointment` refuses to book until the digits were read back, then the same call books and texts that number. |
+| Caller names a weekday and a date that disagree | `find_slots`, `book_appointment` and `reschedule_appointment` accept an optional `weekday`. A mismatch is refused before anything is written, and the text names the real weekday of the date so the model can confirm it with the caller. |
 | Caller asks to move or cancel | Only the appointment of the caller ID is found, and a reschedule sends a new text with a new idempotency key. |
 | Caller withholds the number | Tools that need it refuse, and the assistant offers the front desk. |
 | Caller asks for a person | The assistant says one sentence and uses the `transfer` tool to the front desk number. |

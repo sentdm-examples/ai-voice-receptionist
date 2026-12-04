@@ -16,6 +16,7 @@ from .llm import ToolCall, ToolSpec
 from .models import Appointment
 from .phone import is_e164, last_four, normalize_phone, speak_digits
 from .schedule import (
+    DAY_NAMES,
     RuleViolation,
     Schedule,
     Slot,
@@ -62,6 +63,13 @@ def _object(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 
 DATE_FIELD = {"type": "string", "description": "The day as YYYY-MM-DD."}
+WEEKDAY_FIELD = {
+    "type": "string",
+    "description": (
+        "Optional. The weekday exactly as the caller said it, for example Tuesday. "
+        "The tool refuses the call when this weekday does not match the date."
+    ),
+}
 TIME_FIELD = {"type": "string", "description": "The start time as HH:MM on a 24 hour clock."}
 SERVICE_FIELD = {"type": "string", "description": "The service the caller wants, as named in the office services."}
 
@@ -69,11 +77,13 @@ SPECS = {
     "find_slots": ToolSpec(
         "find_slots",
         "List real free start times for a service. Without a date it returns the next day that has free times. "
-        "Use after and before to narrow to a part of the day, for example after 12:00 for the afternoon.",
+        "Use after and before to narrow to a part of the day, for example after 12:00 for the afternoon. "
+        "Pass weekday as the caller said it when the caller named one.",
         _object(
             {
                 "service": SERVICE_FIELD,
                 "date": DATE_FIELD,
+                "weekday": WEEKDAY_FIELD,
                 "after": {"type": "string", "description": "Only start times at or after this HH:MM."},
                 "before": {"type": "string", "description": "Only start times before this HH:MM."},
             },
@@ -84,11 +94,14 @@ SPECS = {
         "book_appointment",
         "Book the caller into a free time. The confirmation text goes to the number the caller is calling from, "
         "unless confirmation_number is given. A different number is read back to the caller first and the tool "
-        "must be called again with the same details after the caller says yes.",
+        "must be called again with the same details after the caller says yes. "
+        "Pass weekday as the caller said it when the caller named one. The tool refuses to book when the weekday "
+        "and the date do not match.",
         _object(
             {
                 "service": SERVICE_FIELD,
                 "date": DATE_FIELD,
+                "weekday": WEEKDAY_FIELD,
                 "time": TIME_FIELD,
                 "customer_name": {"type": "string", "description": "The caller's name for the booking."},
                 "confirmation_number": {
@@ -106,8 +119,10 @@ SPECS = {
     ),
     "reschedule_appointment": ToolSpec(
         "reschedule_appointment",
-        "Move the caller's own appointment to a new free time. The service stays the same and a new text is sent.",
-        _object({"date": DATE_FIELD, "time": TIME_FIELD}, ["date", "time"]),
+        "Move the caller's own appointment to a new free time. The service stays the same and a new text is sent. "
+        "Pass weekday as the caller said it when the caller named one. The tool refuses to move it when the "
+        "weekday and the date do not match.",
+        _object({"date": DATE_FIELD, "weekday": WEEKDAY_FIELD, "time": TIME_FIELD}, ["date", "time"]),
     ),
     "cancel_appointment": ToolSpec(
         "cancel_appointment",
@@ -140,6 +155,19 @@ def _text(arguments: dict[str, Any], key: str, *, required: bool = True, limit: 
     if len(value) > limit:
         raise ToolInputError(f"The argument '{key}' is too long.")
     return value
+
+
+def _weekday(arguments: dict[str, Any]) -> int | None:
+    """The weekday the caller named as 0 for Monday to 6 for Sunday, or None when the model passed none."""
+    value = _text(arguments, "weekday", required=False, limit=20)
+    if value is None:
+        return None
+    name = value.lower()
+    if name.isascii() and name.isalpha() and len(name) >= 3:
+        for index, full in enumerate(DAY_NAMES):
+            if full.lower().startswith(name):
+                return index
+    raise ToolInputError("The argument 'weekday' must be a weekday name such as Tuesday, in letters only.")
 
 
 def parse_clock(value: str, key: str) -> int:
@@ -221,17 +249,31 @@ class ToolBox:
         return self.schedule.today(self.clock.now())
 
     def _parse_day(self, arguments: dict[str, Any], key: str = "date", *, required: bool = True) -> date | None:
+        weekday = _weekday(arguments)
         value = _text(arguments, key, required=required, limit=20)
         if value is None:
+            if weekday is not None:
+                raise ToolInputError(f"The argument 'weekday' needs a date. Pass the date as {key} too.")
             return None
         try:
             if len(value) != 10:
                 raise ValueError
-            return date.fromisoformat(value)
+            day = date.fromisoformat(value)
         except ValueError:
             raise ToolInputError(
                 f"The argument '{key}' must be a real date written as YYYY-MM-DD. Today is {self._today().isoformat()}."
             ) from None
+        if weekday is not None and day.weekday() != weekday:
+            named = DAY_NAMES[weekday]
+            following = day + timedelta(days=(weekday - day.weekday()) % 7)
+            raise RuleViolation(
+                "weekday_mismatch",
+                f"Nothing was changed. {format_date_spoken(day)} ({day.isoformat()}) is a {DAY_NAMES[day.weekday()]}, "
+                f"not a {named}. Ask the caller to confirm whether they mean {format_date_spoken(day)} or the "
+                f"{named} that follows it, {format_date_spoken(following)} ({following.isoformat()}), "
+                "then call the tool again with the date and weekday that go together.",
+            )
+        return day
 
     def _start(self, arguments: dict[str, Any]) -> datetime:
         day = self._parse_day(arguments)

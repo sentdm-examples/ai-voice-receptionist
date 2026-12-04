@@ -541,3 +541,151 @@ def test_booking_does_not_expose_a_phone_parameter_to_the_model(world: World) ->
 def count(world: World) -> int:
     with world.state.db.session() as session:
         return session.scalar(select(func.count()).select_from(Appointment)) or 0
+
+
+# The weekday argument: the model names a weekday and a date, and the tools refuse the pair when they disagree.
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("spelling", ["Thursday", "thursday", "THURSDAY", " Thu ", "thurs", "Thur"])
+async def test_book_with_a_matching_weekday_books_and_names_the_weekday(world: World, spelling: str) -> None:
+    result = await run(world, "book_appointment", world.booking(weekday=spelling))
+    assert not result.is_error
+    assert result.outcome == "booked"
+    assert "Thursday, December 3 at 10:00 AM" in result.text
+    assert len(appointments(world)) == 1
+
+
+@pytest.mark.anyio
+async def test_book_without_a_weekday_still_books_and_names_the_weekday(world: World) -> None:
+    arguments = world.booking(date="2026-12-08")
+    assert "weekday" not in arguments
+    result = await run(world, "book_appointment", arguments)
+    assert not result.is_error
+    assert "Tuesday, December 8 at 10:00 AM" in result.text
+    assert len(appointments(world)) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("blank", [None, "", "  "])
+async def test_book_treats_a_blank_weekday_as_missing(world: World, blank: str | None) -> None:
+    result = await run(world, "book_appointment", world.booking(weekday=blank))
+    assert not result.is_error
+    assert len(appointments(world)) == 1
+
+
+@pytest.mark.anyio
+async def test_book_refuses_a_weekday_that_does_not_match_the_date_and_writes_nothing(world: World) -> None:
+    context = ctx()
+    result = await run(world, "book_appointment", world.booking(date="2026-12-08", weekday="Thursday"), context)
+    assert result.is_error
+    assert result.outcome is None
+    assert "Tuesday, December 8 (2026-12-08) is a Tuesday, not a Thursday" in result.text
+    assert "Thursday, December 10 (2026-12-10)" in result.text
+    assert "confirm" in result.text
+    assert "Nothing was changed" in result.text
+    assert appointments(world) == []
+    assert world.sms.requests == []
+    assert context.mutations == 0
+    assert context.booked == []
+
+
+@pytest.mark.anyio
+async def test_a_confirmed_weekday_and_date_pair_books_after_a_refusal(world: World) -> None:
+    refused = await run(world, "book_appointment", world.booking(date="2026-12-08", weekday="Thursday"))
+    assert refused.is_error
+    booked = await run(world, "book_appointment", world.booking(date="2026-12-10", weekday="Thursday"))
+    assert not booked.is_error
+    assert "Thursday, December 10 at 10:00 AM" in booked.text
+    assert [row.starts_at.date().isoformat() for row in appointments(world)] == ["2026-12-10"]
+
+
+@pytest.mark.anyio
+async def test_a_weekday_mismatch_does_not_start_the_other_number_confirmation(world: World) -> None:
+    context = ctx()
+    arguments = world.booking(date="2026-12-08", weekday="Thursday", confirmation_number=OTHER)
+    result = await run(world, "book_appointment", arguments, context)
+    assert result.is_error
+    assert context.pending_number is None
+    assert appointments(world) == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("value", ["Thursday!", "Th", "12", "Funday", "Thursday 3", "Thürsday"])
+async def test_book_refuses_a_weekday_that_is_not_a_weekday_name(world: World, value: str) -> None:
+    result = await run(world, "book_appointment", world.booking(weekday=value))
+    assert result.is_error
+    assert "'weekday' must be a weekday name" in result.text
+    assert appointments(world) == []
+
+
+@pytest.mark.anyio
+async def test_book_refuses_a_weekday_that_is_not_text(world: World) -> None:
+    result = await run(world, "book_appointment", world.booking(weekday=4))
+    assert result.is_error
+    assert "'weekday' must be text" in result.text
+    assert appointments(world) == []
+
+
+@pytest.mark.anyio
+async def test_find_slots_with_a_matching_weekday_lists_times_and_names_the_day(world: World) -> None:
+    result = await run(world, "find_slots", {"service": "Checkup", "date": "2026-12-08", "weekday": "tuesday"})
+    assert not result.is_error
+    assert "Tuesday, December 8 (2026-12-08)" in result.text
+
+
+@pytest.mark.anyio
+async def test_find_slots_refuses_a_weekday_that_does_not_match_the_date(world: World) -> None:
+    result = await run(world, "find_slots", {"service": "Checkup", "date": "2026-12-08", "weekday": "Thursday"})
+    assert result.is_error
+    assert "Tuesday, December 8 (2026-12-08) is a Tuesday, not a Thursday" in result.text
+    assert "Free times" not in result.text
+
+
+@pytest.mark.anyio
+async def test_find_slots_checks_the_weekday_before_the_closed_day_rule(world: World) -> None:
+    result = await run(world, "find_slots", {"service": "Filling", "date": "2026-12-06", "weekday": "Monday"})
+    assert result.is_error
+    assert "Sunday, December 6 (2026-12-06) is a Sunday, not a Monday" in result.text
+    assert "closed" not in result.text
+
+
+@pytest.mark.anyio
+async def test_a_weekday_without_a_date_is_refused(world: World) -> None:
+    result = await run(world, "find_slots", {"service": "Checkup", "weekday": "Thursday"})
+    assert result.is_error
+    assert "'weekday' needs a date" in result.text
+
+
+@pytest.mark.anyio
+async def test_reschedule_refuses_a_weekday_that_does_not_match_and_keeps_the_booking(world: World) -> None:
+    await run(world, "book_appointment", world.booking())
+    result = await run(world, "reschedule_appointment", {"date": "2026-12-08", "weekday": "Friday", "time": "15:00"})
+    assert result.is_error
+    assert "Tuesday, December 8 (2026-12-08) is a Tuesday, not a Friday" in result.text
+    assert "Friday, December 11 (2026-12-11)" in result.text
+    rows = appointments(world)
+    assert len(rows) == 1
+    assert rows[0].revision == 1
+    assert rows[0].starts_at == start(10)
+    assert len(world.sms.requests) == 1
+
+
+@pytest.mark.anyio
+async def test_reschedule_with_a_matching_weekday_moves_the_booking(world: World) -> None:
+    await run(world, "book_appointment", world.booking())
+    result = await run(world, "reschedule_appointment", {"date": "2026-12-04", "weekday": "Friday", "time": "15:00"})
+    assert not result.is_error
+    assert "Friday, December 4 at 3:00 PM" in result.text
+    assert appointments(world)[0].revision == 2
+
+
+def test_the_date_tools_offer_an_optional_weekday_argument(world: World) -> None:
+    specs = {spec.name: spec for spec in world.state.toolbox.specs}
+    for name in ("find_slots", "book_appointment", "reschedule_appointment"):
+        schema = specs[name].parameters
+        assert schema["properties"]["weekday"]["type"] == "string"
+        assert "weekday" not in schema["required"]
+        assert "weekday" in specs[name].description
+    for name in ("find_my_appointment", "cancel_appointment"):
+        assert "weekday" not in specs[name].parameters["properties"]

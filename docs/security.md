@@ -28,7 +28,7 @@ When `ADMIN_PASSWORD` is set, every admin API sits behind a signed `HttpOnly`, `
 
 ## Secrets
 
-Keys come from environment variables. `agent create --websocket-url` and `agent rotate-secret` print the signing secret once, because Sent shows it once, and save it to `.env` with mode 0600. The API key is sent only as a bearer token on the WebSocket handshake and as `x-api-key` on REST calls, never in a URL or a log line. `.env` is written with mode 0600.
+Keys come from environment variables. `agent create --websocket-url` and `agent rotate-secret` save the signing secret to `.env` with mode 0600 and never print it, because Sent shows it once. The API key is sent only as a bearer token on the WebSocket handshake and as `x-api-key` on REST calls, never in a URL or a log line. `.env` is written with mode 0600.
 
 ## Other measures
 

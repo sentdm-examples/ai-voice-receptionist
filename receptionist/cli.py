@@ -100,15 +100,14 @@ def _current_agent(settings: Settings, admin: SentAdmin) -> AgentInfo | None:
 
 
 def _show_secret(secret: str | None, *, rotated: bool = False) -> None:
-    """Prints the signing secret once and saves it. Sent never shows it again."""
+    """Saves the signing secret to .env without printing it. Sent never shows it again."""
     if not secret:
         _say("Sent returned no signing secret. Run python -m receptionist.cli agent rotate-secret to get one.")
         return
     set_env_value("SENT_VOICE_SIGNING_SECRET", secret)
     _say("")
-    _say("Signing secret. Sent shows it only once, so keep it:")
-    _say(f"  SENT_VOICE_SIGNING_SECRET={secret}")
-    _say("It was saved to .env. Set the same value for the deployed app and deploy it again.")
+    _say("The signing secret was saved to .env as SENT_VOICE_SIGNING_SECRET. Sent shows it only once.")
+    _say("Copy that value from .env to the deployed app and deploy it again.")
     if rotated:
         _say("The previous secret stopped signing at once, so calls fail until the deployed app has the new one.")
 

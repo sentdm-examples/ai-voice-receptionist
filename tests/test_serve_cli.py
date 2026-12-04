@@ -80,8 +80,8 @@ def test_agent_create_with_a_websocket_url_sends_it_and_saves_the_id_and_the_sec
         "fallback": {"kind": "number", "value": FRONT_DESK},
         "websocket_url": URL,
     }
-    assert out.count(SIGNING_SECRET) == 1
-    assert f"SENT_VOICE_SIGNING_SECRET={SIGNING_SECRET}" in out
+    assert SIGNING_SECRET not in out + err
+    assert "saved to .env as SENT_VOICE_SIGNING_SECRET" in out
     assert "shows it only once" in out
     assert f"Sent dials {URL}" in out
     assert env_file.read_text() == f"SENT_VOICE_AGENT_ID={AGENT_ID}\nSENT_VOICE_SIGNING_SECRET={SIGNING_SECRET}\n"
@@ -248,14 +248,14 @@ def test_agent_update_in_connect_mode_without_flags_does_not_touch_the_url_of_a_
     assert "websocket_url" not in server.sent("PATCH", f"/v3/voice/agents/{AGENT_ID}")[0].body
 
 
-def test_agent_rotate_secret_prints_and_saves_the_new_secret_and_warns_about_the_old_one(
+def test_agent_rotate_secret_saves_the_new_secret_without_printing_it_and_warns_about_the_old_one(
     server: StandIn, env_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     server.on("GET", f"/v3/voice/agents/{AGENT_ID}", ok(dialled()))
     server.on("POST", f"/v3/voice/agents/{AGENT_ID}/rotate-secret", ok({"signing_secret": OTHER_SECRET}))
-    code, out, _ = run(server, "agent", "rotate-secret", capsys=capsys, sent_voice_agent_id=AGENT_ID)
+    code, out, err = run(server, "agent", "rotate-secret", capsys=capsys, sent_voice_agent_id=AGENT_ID)
     assert code == 0
-    assert out.count(OTHER_SECRET) == 1
+    assert OTHER_SECRET not in out + err
     assert "previous secret stopped signing" in out
     assert env_file.read_text() == f"SENT_VOICE_SIGNING_SECRET={OTHER_SECRET}\n"
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600

@@ -411,7 +411,7 @@ def serve(path: Path, port: int) -> None:
     state = build_state(
         settings, gateway=ServedSms(), admin=healthy_admin(), llm=AlwaysOk(), clock=DemoClock(DEMO_NOW), status=status
     )
-    print(f"Serving the demo on http://127.0.0.1:{port} with the admin password {PASSWORD}")
+    print(f"Serving the demo on http://127.0.0.1:{port}. The admin password is in the README.")
     uvicorn.run(create_app(settings, state=state), host="127.0.0.1", port=port, log_level="warning")
 
 

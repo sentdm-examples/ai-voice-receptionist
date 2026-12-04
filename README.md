@@ -389,7 +389,7 @@ Go-live checklist: set `ADMIN_PASSWORD`, serve over HTTPS, use Postgres or a per
 
 Vercel runs the app as one Python function. For every call, Sent opens a WebSocket to `wss://YOUR-PROJECT.vercel.app/voice/ws`, and the function keeps it open until the call ends.
 
-You need a Vercel account, a Sent account with calls enabled and about ten minutes.
+You need a Vercel account and a Sent account with calls enabled.
 
 ### 1. Deploy
 
@@ -413,7 +413,7 @@ Vercel sets `DATABASE_URL` and `POSTGRES_URL` for you, and the app creates its t
 
 ### 3. Create the agent
 
-Run this on your own computer. Use the production address of your project, not a preview address. Vercel's Deployment Protection puts a sign-in page in front of previews, and Sent cannot get past it.
+Run this on your own computer. First copy the production domain of your project: open **Settings**, then **Domains**, and copy the address that ends in `.vercel.app`. Use that address and not the link of a single deployment. Vercel protects those links with a sign-in page, and Sent cannot get past it.
 
 ```bash
 git clone https://github.com/sentdm-examples/ai-voice-receptionist.git
@@ -498,7 +498,9 @@ A function that has been idle needs a moment to wake up. Sent gives up on a conn
 | --- | --- |
 | Test suite | The tests run the conversation, tools, appointment rules, webhooks and both connection modes on SQLite and Postgres 17 with scripted stand-ins. |
 | Always on mode, real Sent account | A call placed from the admin page reached the agent, booked an appointment through the tools and stored the transcript and the call events. |
-| Serverless mode, real Sent account | Sent dialed the `/voice/ws` route of the app through a tunnel. The handshake was accepted, the greeting was spoken, a tool ran and the call completed. The app was not deployed on Vercel for that check. |
+| Serverless mode, real Sent account | Sent dialed the `/voice/ws` route of the app through a tunnel. The handshake was accepted, the greeting was spoken, a tool ran and the call completed. |
+| Vercel deployment | The app was deployed to a Vercel production domain with a Neon Postgres database. A signed WebSocket client played Sent: a wrong signature and a stale timestamp were refused with `401`, a valid handshake was accepted in under half a second, the assistant greeted the caller, and a spoken booking was saved to the database and shown on the admin page. A call placed by Sent to the Vercel deployment itself was not checked. |
+| Render and Docker | `render.yaml` passes Render's published schema, and the Docker image from the `Dockerfile` starts, answers `/healthz` and serves the admin page. A deployment on Render itself was not made. |
 | Language model | An OpenAI compatible endpoint answered live. The Anthropic client was tested against a local stand-in only. |
 | Confirmation text | A text sent to the voice number of the same account failed, which is expected because that number cannot receive texts. Delivery to a real phone was not checked. |
 

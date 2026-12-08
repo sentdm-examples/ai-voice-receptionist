@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -180,6 +180,35 @@ class CallLog:
         opened, so a second start with the same id is a replay."""
         with self.db.session() as session:
             return session.scalar(select(Call.id).where(Call.session_id == session_id).limit(1)) is not None
+
+    def prune_batch(self, older_than: datetime, batch: int = 500) -> int:
+        """Deletes up to `batch` ended calls that ended before `older_than`, oldest first. Their turns and events go
+        with them through the foreign key cascade. A call that has not ended is never touched."""
+        if batch < 1:
+            raise ValueError("The batch size must be at least 1.")
+        with self.db.session() as session:
+            ids = list(
+                session.scalars(
+                    select(Call.id)
+                    .where(Call.status.in_(TERMINAL), Call.ended_at.is_not(None), Call.ended_at < older_than)
+                    .order_by(Call.ended_at, Call.id)
+                    .limit(batch)
+                )
+            )
+            if ids:
+                session.execute(delete(Call).where(Call.id.in_(ids)))
+                session.commit()
+            return len(ids)
+
+    def prune(self, older_than: datetime, batch: int = 500) -> int:
+        """Deletes every ended call that ended before `older_than`, one short transaction per batch so SQLite does not
+        hold its write lock for long. Returns how many calls were deleted."""
+        total = 0
+        while True:
+            removed = self.prune_batch(older_than, batch)
+            total += removed
+            if removed < batch:
+                return total
 
     def count_active(self, since: datetime) -> int:
         """Calls that started after `since` and have not ended. It reads the database, so every instance agrees."""

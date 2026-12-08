@@ -6,6 +6,7 @@ import logging
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
 
@@ -109,13 +110,25 @@ def build_state(
     )
 
 
+def _prune_calls(state: AppState) -> int:
+    days = state.settings.call_retention_days
+    if days <= 0:
+        return 0
+    return state.call_log.prune(state.clock.now() - timedelta(days=days))
+
+
 async def _prune_forever(state: AppState, *, repeat: bool = True) -> None:
-    """Deletes old webhook events. A serverless instance lives too briefly to sleep, so it prunes once."""
+    """Deletes old webhook events and, when CALL_RETENTION_DAYS is set, old calls. A serverless instance lives too
+    briefly to sleep, so it prunes once."""
     while True:
         try:
             await asyncio.to_thread(webhooks.prune, state)
         except Exception:
             log.warning("Could not prune old webhook events.", exc_info=True)
+        try:
+            await asyncio.to_thread(_prune_calls, state)
+        except Exception:
+            log.warning("Could not prune old calls.", exc_info=True)
         if not repeat:
             return
         await asyncio.sleep(PRUNE_SECONDS)

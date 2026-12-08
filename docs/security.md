@@ -8,6 +8,10 @@ Everything a caller says is treated as a request from the public. The system pro
 
 The model sees the last four digits of the caller number, never the full number. Numbers are masked in logs and in list views, and shown in full only in the detail dialogs behind the admin login.
 
+## Call data retention
+
+Every call keeps a row with the caller number, the transcript turns and the call events. By default they are kept forever, so existing deployments lose nothing on upgrade. Set `CALL_RETENTION_DAYS` to a number of days and the hourly pruner deletes calls that ended longer ago than that, together with their transcript and events, in small batches with the oldest first. A call that has not ended is never deleted. Appointments are business records and are not touched, even when they came from a deleted call. Webhook events are pruned after 30 days regardless of this setting.
+
 ## Webhooks
 
 Signatures are checked in constant time over the raw body with the secret that Sent returned. Both `webhook-*` and `x-webhook-*` headers are read. Requests more than five minutes from the clock are refused. The event id is stored in the same transaction as its effect, so a repeat changes nothing and a failure rolls back.

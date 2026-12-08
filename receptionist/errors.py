@@ -121,6 +121,17 @@ def _body_error(exc: sent_dm.APIStatusError) -> tuple[str | None, str | None, st
     )
 
 
+def ambiguous_failure(exc: Exception) -> bool:
+    """True when the request may have reached Sent and been accepted.
+
+    A timeout or a dropped connection leaves the outcome unknown: Sent may have
+    sent the text. The same idempotency key must go out again so a retry cannot
+    send it twice. Every other failure is a definite rejection, where a new key
+    is right because the first request never landed.
+    """
+    return isinstance(exc, sent_dm.APITimeoutError | sent_dm.APIConnectionError)
+
+
 def explain_exception(exc: Exception) -> Explained:
     if isinstance(exc, MissingApiKeyError):
         return Explained("No Sent API key is set.", "Add SENT_DM_API_KEY to your environment and restart the app.")

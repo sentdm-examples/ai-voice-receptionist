@@ -224,3 +224,29 @@ def test_the_fake_gateway_is_the_only_thing_the_service_needs(world: World) -> N
     assert isinstance(world.sms, FakeSms)
     with world.state.db.session() as session:
         assert session.scalar(select(Appointment)) is None
+
+
+def test_a_timeout_reuses_the_key_because_sent_may_have_sent_it(world: World) -> None:
+    """A timeout leaves the outcome unknown, so the retry must carry the same key (#10)."""
+    import httpx
+    from sent_dm import APITimeoutError
+
+    appointment = booked(world)
+    request = httpx.Request("POST", "https://api.sent.dm/v3/messages")
+    world.sms.errors.append(APITimeoutError(request=request))
+    world.state.sms.send(appointment.id)
+    world.state.sms.send(appointment.id)
+    # FakeSms records only a send that got past its error queue, so the one entry
+    # here is the retry: it carries the base key because the first attempt may
+    # have reached Sent.
+    assert [r.idempotency_key for r in world.sms.requests] == [f"appointment-{appointment.id}-r1"]
+    assert reload(world, appointment).sms_status == "queued"
+
+
+def test_a_definite_rejection_still_rotates_the_key(world: World) -> None:
+    """A 4xx is a rejection: nothing was sent, so the retry gets a new key (#10)."""
+    appointment = booked(world)
+    world.sms.errors.append(api_error(422, "VALIDATION_008"))
+    world.state.sms.send(appointment.id)
+    world.state.sms.send(appointment.id)
+    assert [r.idempotency_key for r in world.sms.requests] == [f"appointment-{appointment.id}-r1-a1"]

@@ -8,7 +8,7 @@ from sqlalchemy import update
 from .appointments import AppointmentService
 from .clock import Clock
 from .db import Database
-from .errors import explain_exception
+from .errors import ambiguous_failure, explain_exception
 from .messages import replay_unapplied
 from .models import Appointment, utcnow
 from .phone import mask_phone
@@ -85,7 +85,15 @@ class SmsService:
                 mask_phone(appointment.sms_phone),
                 explained.message,
             )
-            self._save(appointment, status="failed", template=template, code=explained.code, reason=explained.text())
+            self._save(
+                appointment,
+                status="failed",
+                template=template,
+                code=explained.code,
+                reason=explained.text(),
+                # An ambiguous failure keeps the key: the retry may be a replay.
+                count_attempt=not ambiguous_failure(exc),
+            )
             return SmsOutcome(False, explained.message)
         try:
             self._save(appointment, status="queued", template=template, message_id=message_id)
@@ -104,6 +112,7 @@ class SmsService:
         message_id: str | None = None,
         code: str | None = None,
         reason: str | None = None,
+        count_attempt: bool = True,
     ) -> None:
         with self.db.session() as session:
             result = session.execute(
@@ -117,7 +126,7 @@ class SmsService:
                     sms_status=status,
                     sms_template=template,
                     sms_message_id=message_id,
-                    sms_attempts=Appointment.sms_attempts + 1,
+                    sms_attempts=Appointment.sms_attempts + (1 if count_attempt else 0),
                     sms_status_at=utcnow(),
                     sms_reason_code=code,
                     sms_reason=reason,

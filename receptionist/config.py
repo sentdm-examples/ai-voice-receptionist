@@ -12,19 +12,52 @@ from pydantic import ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .phone import is_e164, normalize_phone
-from .schedule import Schedule, Service, Windows, parse_dates, parse_hours, parse_services
+from .schedule import (
+    Schedule,
+    TriageRule,
+    Windows,
+    parse_dates,
+    parse_hours,
+    parse_triage_rules,
+)
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/receptionist.db"
 MIN_ADMIN_LENGTH = 10
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+DEFAULT_MAX_TICKETS_PER_NUMBER_PER_HOUR = 5
+DEFAULT_MAX_MESSAGES_PER_NUMBER_PER_HOUR = 5
 MIN_CALL_SECONDS = 60
 LLM_PROVIDERS = ("anthropic", "openai")
 DEFAULT_MODELS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-4o-mini"}
-TEMPLATE_NAMES = ("appointment_confirmation_voice", "appointment_rescheduled_voice")
+DEFAULT_BUSINESS_NAME = "Cedar Court Apartments"
+DEFAULT_MAINTENANCE_RULES = (
+    "Gas smell or carbon monoxide alarm:emergency:transfer; "
+    "Fire, smoke or sparking:emergency:transfer; "
+    "Active flooding:emergency:transfer; "
+    "No heat:urgent:alert; "
+    "Lockout:urgent:alert; "
+    "Appliance or fixture:routine:next_day; "
+    "Clogged sink or toilet:routine:next_day; "
+    "Pests:routine:next_day"
+)
+TEMPLATE_FILES = ("work_order_confirmation", "work_order_update", "work_order_alert")
+AI_DISCLOSURE = re.compile(r"\b(ai|artificial|automated|virtual)\b", re.IGNORECASE)
 COUNTRY_CODE = re.compile(r"^\+[1-9]\d{0,2}$")
 VOICE_MODES = ("connect", "serve")
 SERVE_CALL_SECONDS = 270
 SERVE_WRAP_UP_SECONDS = 20
 LONGEST_FUNCTION_SECONDS = 800
+
+
+def _full_number(value: str, name: str) -> str:
+    value = value.strip()
+    if value and not is_e164(value):
+        normalized = normalize_phone(value, "+1")
+        raise ValueError(
+            f"The {name} must be a full international number such as +12125550100."
+            + (f" Did you mean {normalized}?" if normalized else "")
+        )
+    return value
 
 
 class ConfigError(Exception):
@@ -97,16 +130,18 @@ class Settings(BaseSettings):
     voice_language: str = "en-US"
     public_base_url: str = ""
 
-    business_name: str = "Maple Street Dental"
+    business_name: str = DEFAULT_BUSINESS_NAME
     business_timezone: str = "America/New_York"
     business_hours: str = "mon-fri 09:00-17:00; sat 09:00-13:00"
     closed_dates: str = ""
-    services: str = "Checkup and cleaning:60, Filling:45, Whitening:60, Emergency visit:30"
-    slot_minutes: int = 30
-    min_notice_minutes: int = 120
-    max_booking_days: int = 60
     default_country_code: str = "+1"
     front_desk_number: str = ""
+    on_call_number: str = ""
+    browser_call_text_number: str = ""
+    maintenance_rules: str = DEFAULT_MAINTENANCE_RULES
+    duplicate_window_minutes: int = 120
+    max_tickets_per_number_per_hour: int = DEFAULT_MAX_TICKETS_PER_NUMBER_PER_HOUR
+    max_messages_per_number_per_hour: int = DEFAULT_MAX_MESSAGES_PER_NUMBER_PER_HOUR
     greeting: str = ""
 
     max_turns: int = 40
@@ -136,10 +171,9 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
 
-    template_confirmation: str = "appointment_confirmation_voice,sent_Appointment_Confirmation_1"
-    template_reschedule: str = (
-        "appointment_rescheduled_voice,sent_Appointment_Reschedule_1,sent_Appointment_Confirmation_1"
-    )
+    template_work_order: str = "work_order_confirmation"
+    template_work_order_update: str = "work_order_update"
+    template_work_order_alert: str = "work_order_alert"
 
     @field_validator("voice_mode", mode="before")
     @classmethod
@@ -211,33 +245,6 @@ class Settings(BaseSettings):
         parse_dates(value)
         return value
 
-    @field_validator("services")
-    @classmethod
-    def _services(cls, value: str) -> str:
-        parse_services(value)
-        return value
-
-    @field_validator("slot_minutes")
-    @classmethod
-    def _slot(cls, value: int) -> int:
-        if value < 5 or value > 240 or value % 5:
-            raise ValueError("The slot length must be a multiple of 5 minutes between 5 and 240.")
-        return value
-
-    @field_validator("min_notice_minutes")
-    @classmethod
-    def _notice(cls, value: int) -> int:
-        if not 0 <= value <= 2880:
-            raise ValueError("The minimum notice must be between 0 and 2880 minutes.")
-        return value
-
-    @field_validator("max_booking_days")
-    @classmethod
-    def _horizon(cls, value: int) -> int:
-        if not 1 <= value <= 365:
-            raise ValueError("The booking window must be between 1 and 365 days.")
-        return value
-
     @field_validator("default_country_code")
     @classmethod
     def _country(cls, value: str) -> str:
@@ -249,13 +256,43 @@ class Settings(BaseSettings):
     @field_validator("front_desk_number")
     @classmethod
     def _front_desk(cls, value: str) -> str:
-        value = value.strip()
-        if value and not is_e164(value):
-            normalized = normalize_phone(value, "+1")
-            raise ValueError(
-                "The front desk number must be a full international number such as +12125550100."
-                + (f" Did you mean {normalized}?" if normalized else "")
-            )
+        return _full_number(value, "front desk number")
+
+    @field_validator("on_call_number")
+    @classmethod
+    def _on_call(cls, value: str) -> str:
+        return _full_number(value, "on-call number")
+
+    @field_validator("browser_call_text_number")
+    @classmethod
+    def _browser_call_text(cls, value: str) -> str:
+        return _full_number(value, "browser call text number")
+
+    @field_validator("maintenance_rules")
+    @classmethod
+    def _rules(cls, value: str) -> str:
+        parse_triage_rules(value)
+        return value
+
+    @field_validator("duplicate_window_minutes")
+    @classmethod
+    def _duplicate_window(cls, value: int) -> int:
+        if not 1 <= value <= 10080:
+            raise ValueError("The duplicate window must be between 1 minute and 10080 minutes, which is a week.")
+        return value
+
+    @field_validator("max_tickets_per_number_per_hour")
+    @classmethod
+    def _ticket_cap(cls, value: int) -> int:
+        if not 1 <= value <= 100:
+            raise ValueError("The ticket limit for one number must be between 1 and 100 per hour.")
+        return value
+
+    @field_validator("max_messages_per_number_per_hour")
+    @classmethod
+    def _message_cap(cls, value: int) -> int:
+        if not 1 <= value <= 100:
+            raise ValueError("The message limit for one number must be between 1 and 100 per hour.")
         return value
 
     @field_validator("greeting")
@@ -424,9 +461,29 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def loopback_only(self) -> bool:
+        """True when this app listens on the local machine only: not on Vercel, not in serve mode, and bound to a
+        loopback host."""
+        return not self.vercel and not self.serving and self.host.strip().lower() in LOOPBACK_HOSTS
+
+    @model_validator(mode="after")
+    def _admin_password(self) -> Settings:
+        if len(self.admin_password) < MIN_ADMIN_LENGTH and not self.loopback_only:
+            raise ValueError(
+                f"ADMIN_PASSWORD must be at least {MIN_ADMIN_LENGTH} characters. Without it anyone who can reach "
+                "this app could read call transcripts and phone numbers. An empty or short password is accepted "
+                "only for a local run on 127.0.0.1, ::1 or localhost, outside Vercel and serve mode."
+            )
+        return self
+
+    @property
     def proxy_hops(self) -> int:
+        """How many proxies stand in front of this app. Empty means none, except on Vercel, which always has one.
+        An explicit TRUST_PROXY wins, so TRUST_PROXY=0 switches it off."""
         value = self.trust_proxy.strip().lower()
-        if value in {"", "false", "0", "no", "off"}:
+        if not value:
+            return 1 if self.vercel else 0
+        if value in {"false", "0", "no", "off"}:
             return 0
         if value in {"true", "yes", "on"}:
             return 1
@@ -437,10 +494,6 @@ class Settings(BaseSettings):
         return parse_hours(self.business_hours)
 
     @property
-    def service_list(self) -> tuple[Service, ...]:
-        return parse_services(self.services)
-
-    @property
     def closed_day_set(self) -> frozenset[date]:
         return parse_dates(self.closed_dates)
 
@@ -448,22 +501,28 @@ class Settings(BaseSettings):
         return Schedule(
             timezone=self.business_timezone,
             windows=self.opening_windows,
-            services=self.service_list,
             closed_dates=self.closed_day_set,
-            slot_minutes=self.slot_minutes,
-            min_notice_minutes=self.min_notice_minutes,
-            max_booking_days=self.max_booking_days,
         )
 
-    def confirmation_candidates(self) -> list[str]:
-        return split_names(self.template_confirmation)
+    def work_order_candidates(self) -> list[str]:
+        return split_names(self.template_work_order)
 
-    def reschedule_candidates(self) -> list[str]:
-        return split_names(self.template_reschedule)
+    def work_order_update_candidates(self) -> list[str]:
+        return split_names(self.template_work_order_update)
+
+    def work_order_alert_candidates(self) -> list[str]:
+        return split_names(self.template_work_order_alert)
+
+    @property
+    def triage_rules(self) -> tuple[TriageRule, ...]:
+        return parse_triage_rules(self.maintenance_rules)
 
     def greeting_text(self) -> str:
-        return self.greeting or (
-            f"Thank you for calling {self.business_name}. This is the virtual receptionist. How can I help you today?"
+        if self.greeting:
+            return self.greeting
+        return (
+            f"Thank you for calling {self.business_name}. I am an AI assistant for maintenance requests. "
+            "If anyone is in danger, hang up and call 911. What is the problem?"
         )
 
     def startup_warnings(self) -> list[str]:
@@ -487,6 +546,24 @@ class Settings(BaseSettings):
                 f"MAX_CALL_SECONDS is {self.call_limit_seconds}. A Vercel function stops after 300 seconds on "
                 f"Hobby and {LONGEST_FUNCTION_SECONDS} on Pro, so a call that long would be cut off."
             )
+        warnings.extend(self.line_warnings())
+        return warnings
+
+    def line_warnings(self) -> list[str]:
+        """What is missing for the maintenance line to work as a tenant expects."""
+        warnings: list[str] = []
+        if not self.on_call_number:
+            warnings.append(
+                "ON_CALL_NUMBER is not set. An emergency cannot be put through to a person. "
+                "The ticket is still logged and flagged for the office."
+            )
+        if self.business_name == DEFAULT_BUSINESS_NAME:
+            warnings.append(
+                f"BUSINESS_NAME is still {DEFAULT_BUSINESS_NAME}, the sample name. "
+                "Set it to the property company, because tenants hear it."
+            )
+        if self.greeting and not AI_DISCLOSURE.search(self.greeting):
+            warnings.append("GREETING does not say that the caller is talking to an AI. Add that to the greeting.")
         return warnings
 
 

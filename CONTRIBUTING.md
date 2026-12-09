@@ -2,15 +2,18 @@
 
 ## Setup
 
-1. Install Python 3.12 or newer.
-2. Run `python3 -m venv .venv` and `source .venv/bin/activate`.
-3. Run `pip install -e ".[dev]"`.
-4. Run `cp .env.example .env` and fill in your values.
-5. Run `python -m receptionist`.
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+python -m receptionist
+```
+
+Python 3.12 or newer is required. Fill in `.env` first.
 
 ## Checks
 
-Run these before you open a pull request. CI runs the same steps.
+CI runs these on every pull request.
 
 ```bash
 ruff check .
@@ -21,17 +24,16 @@ pytest
 pip-audit
 ```
 
-`pytest` runs on SQLite, and two tests are skipped there because they need a real Postgres server: they start eight app instances at once and check that the tables are created without a race. To run every test, start a database and set `TEST_DATABASE_URL`, for example `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/receptionist_test pytest`. Nothing is skipped then. CI runs the suite both ways. The tests drop and recreate the app tables in that database. The suite needs no Sent key and no language model key.
+`pytest` runs on SQLite and skips two tests that need a Postgres server. They start eight app instances at once and check that the tables are created without a race. To run them, set `TEST_DATABASE_URL`, for example `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/receptionist_test pytest`. The tests drop and recreate the app tables in that database. CI runs both ways. The suite needs no Sent key and no model key.
 
-The prose check fails on dashes, stock marketing words, "not just X but Y" phrasing, placeholder names and bold-label bullets. It is a local pattern check and not a statistical AI detector. Add `lint-prose: ignore` to a line that has to stay as it is.
+The prose check fails on dashes, stock marketing words, "not just X but Y" phrasing, placeholder names and bold-label bullets. It is a pattern check, not an AI detector. Add `lint-prose: ignore` to a line that has to stay as it is.
 
 ## Pull requests
 
-- Make one change per pull request.
-- Explain why the change is needed, not only what it does.
-- Keep the existing style: typed Python that passes `mypy --strict`, no comments unless they are needed, and plain wording in docs and UI text.
-- Change the system prompt in `receptionist/prompt.txt` only together with a test, and try it with `python -m receptionist.cli chat`.
+- One change per pull request, with the reason in the description.
+- Typed Python that passes `mypy --strict`, comments only where the code cannot say why, and plain wording in docs and UI text.
+- Change `receptionist/prompt.txt` only together with a test, and try it with `python -m receptionist.cli chat`.
 
-## Reporting security issues
+## Security issues
 
 Open a private security advisory on GitHub. Do not file a public issue that contains credentials or phone numbers.

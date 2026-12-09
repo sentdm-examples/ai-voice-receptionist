@@ -9,28 +9,36 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .auth import client_address
+from .auth import client_address, is_same_origin
 from .errors import ApiError, explain_exception
-from .models import Appointment, Call
+from .models import Call, OfficeMessage, WorkOrder
+from .phone import is_e164
 from .readiness import Check, _llm_check, overall, run_checks
+from .schedule import RuleViolation
 from .schemas import (
-    AppointmentDetailView,
-    AppointmentView,
     CallDetailView,
     CallView,
     ConfigView,
     LoginBody,
+    MessageStatusBody,
+    OfficeMessageDetailView,
+    OfficeMessageView,
     ReadinessView,
-    ServiceView,
+    StatusBody,
     SummaryView,
     WebCallView,
-    appointment_detail,
-    appointment_view,
+    WorkOrderDetailView,
+    WorkOrderView,
     call_detail,
     call_view,
     check_view,
+    office_message_detail,
+    office_message_view,
     status_view,
+    work_order_detail,
+    work_order_view,
 )
+from .sms import RETRYABLE_TEXT
 from .state import AppState, get_session, get_state
 from .webcall import SENT_UNREACHABLE, find_web_call, mint_token
 
@@ -39,17 +47,23 @@ DbSession = Annotated[Session, Depends(get_session)]
 
 LLM_CACHE_SECONDS = 5 * 60
 LIST_LIMIT = 200
-RETRYABLE_TEXT = frozenset({"failed", "blocked", "filtered", "cancelled", "pending"})
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 public = APIRouter(prefix="/api")
-session_router = APIRouter(prefix="/api/admin")
+
+
+def require_same_origin(request: Request) -> None:
+    """A change through the admin API has to come from this site. Reads are not checked."""
+    if request.method not in SAFE_METHODS and not is_same_origin(request):
+        raise ApiError(403, "The request came from another site.", "cross_origin")
 
 
 def require_admin(request: Request, state: State) -> None:
     state.auth.require(request)
 
 
-admin = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+session_router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_same_origin)])
+admin = APIRouter(prefix="/api/admin", dependencies=[Depends(require_same_origin), Depends(require_admin)])
 
 
 @public.get("/config")
@@ -60,7 +74,6 @@ def get_config(state: State) -> ConfigView:
         timezone=settings.business_timezone,
         sandbox=settings.sent_sandbox,
         hours=state.schedule.hours_summary(),
-        services=[ServiceView(name=s.name, minutes=s.minutes) for s in state.schedule.services],
         front_desk=bool(settings.front_desk_number),
     )
 
@@ -85,35 +98,19 @@ def logout(request: Request, response: Response, state: State) -> dict[str, bool
 @admin.get("/summary")
 def get_summary(state: State, session: DbSession) -> SummaryView:
     active = state.active_calls()  # first, because SQLite lets one session hold the write lock at a time
-    now = state.clock.now()
-    local = state.schedule.local(now)
+    counts = state.work_orders.counts()
+    open_messages = state.office_messages.counts()["open"]
+    local = state.schedule.local(state.clock.now())
     midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
     calls_today = session.scalar(select(func.count()).select_from(Call).where(Call.started_at >= midnight)) or 0
-    upcoming = (
-        session.scalar(
-            select(func.count())
-            .select_from(Appointment)
-            .where(Appointment.status == "booked", Appointment.ends_at > now)
-        )
-        or 0
-    )
-    failed = (
-        session.scalar(
-            select(func.count())
-            .select_from(Appointment)
-            .where(
-                Appointment.status == "booked",
-                Appointment.ends_at > now,
-                Appointment.sms_status.in_(["failed", "blocked", "filtered"]),
-            )
-        )
-        or 0
-    )
     return SummaryView(
         calls_today=calls_today,
         active_calls=active,
-        upcoming_appointments=upcoming,
-        texts_failed=failed,
+        open_work_orders=counts["open"],
+        open_messages=open_messages,
+        emergencies_open=counts["emergencies"],
+        needs_office=counts["needs_office"],
+        texts_failed=counts["texts_failed"],
     )
 
 
@@ -175,41 +172,79 @@ def get_call(call_id: str, state: State, session: DbSession) -> CallDetailView:
     if found is None:
         raise ApiError(404, "That call was not found.", "not_found")
     call, turns, events = found
-    booked = list(
-        session.scalars(select(Appointment).where(Appointment.call_id == call_id).order_by(Appointment.created_at))
+    tickets = list(
+        session.scalars(select(WorkOrder).where(WorkOrder.call_id == call_id).order_by(WorkOrder.created_at))
     )
-    return call_detail(call, turns, events, booked, state.schedule, state.clock.now())
+    messages = list(
+        session.scalars(
+            select(OfficeMessage)
+            .where(OfficeMessage.call_id == call_id)
+            .order_by(OfficeMessage.created_at, OfficeMessage.id)
+        )
+    )
+    return call_detail(call, turns, events, tickets, messages)
 
 
-@admin.get("/appointments")
-def list_appointments(state: State, session: DbSession) -> list[AppointmentView]:
-    state.appointments.sweep()
-    now = state.clock.now()
-    rows = session.scalars(select(Appointment).order_by(Appointment.starts_at.desc()).limit(LIST_LIMIT))
-    return [appointment_view(row, state.schedule, now) for row in rows]
+@admin.get("/work-orders")
+def list_work_orders(state: State) -> list[WorkOrderView]:
+    return [work_order_view(order) for order in state.work_orders.list_for_admin(LIST_LIMIT)]
 
 
-@admin.get("/appointments/{appointment_id}")
-def get_appointment(appointment_id: str, state: State, session: DbSession) -> AppointmentDetailView:
-    row = session.get(Appointment, appointment_id)
-    if row is None:
-        raise ApiError(404, "That appointment was not found.", "not_found")
-    return appointment_detail(row, state.schedule, state.clock.now())
+@admin.get("/work-orders/{ticket}")
+def get_work_order(ticket: str, state: State) -> WorkOrderDetailView:
+    order = state.work_orders.get(ticket)
+    if order is None:
+        raise ApiError(404, "That work order was not found.", "not_found")
+    return work_order_detail(order)
 
 
-@admin.post("/appointments/{appointment_id}/resend-text")
-def resend_text(appointment_id: str, state: State) -> AppointmentDetailView:
-    row = state.appointments.get(appointment_id)
-    if row is None:
-        raise ApiError(404, "That appointment was not found.", "not_found")
-    if row.status != "booked" or row.ends_at <= state.clock.now():
-        raise ApiError(409, "Only an upcoming appointment can get a text.", "not_upcoming")
-    if row.sms_status not in RETRYABLE_TEXT:
-        raise ApiError(409, "The text for this appointment was already sent.", "already_sent")
-    state.sms.send(row.id)
-    fresh = state.appointments.get(appointment_id)
+@admin.post("/work-orders/{ticket}/status")
+def set_work_order_status(ticket: str, body: StatusBody, state: State) -> WorkOrderDetailView:
+    try:
+        order = state.work_orders.update_status(ticket, body.status)
+    except RuleViolation as violation:
+        raise ApiError(404 if violation.code == "no_ticket" else 409, violation.message, violation.code) from None
+    state.work_order_sms.send(order.ticket)
+    fresh = state.work_orders.get(order.ticket)
     assert fresh is not None
-    return appointment_detail(fresh, state.schedule, state.clock.now())
+    return work_order_detail(fresh)
+
+
+@admin.post("/work-orders/{ticket}/resend-text")
+def resend_work_order_text(ticket: str, state: State) -> WorkOrderDetailView:
+    order = state.work_orders.get(ticket)
+    if order is None:
+        raise ApiError(404, "That work order was not found.", "not_found")
+    if order.sms_status == "skipped" or not is_e164(order.text_to):
+        raise ApiError(409, "This work order has no valid phone number to text.", "no_number")
+    if order.sms_status not in RETRYABLE_TEXT:
+        raise ApiError(409, "The text for this work order was already sent.", "already_sent")
+    state.work_order_sms.send(order.ticket)
+    fresh = state.work_orders.get(order.ticket)
+    assert fresh is not None
+    return work_order_detail(fresh)
+
+
+@admin.get("/messages")
+def list_messages(state: State) -> list[OfficeMessageView]:
+    return [office_message_view(message) for message in state.office_messages.list_for_admin(LIST_LIMIT)]
+
+
+@admin.get("/messages/{reference}")
+def get_message(reference: str, state: State) -> OfficeMessageDetailView:
+    message = state.office_messages.get(reference)
+    if message is None:
+        raise ApiError(404, "That message was not found.", "not_found")
+    return office_message_detail(message)
+
+
+@admin.post("/messages/{reference}/status")
+def set_message_status(reference: str, body: MessageStatusBody, state: State) -> OfficeMessageDetailView:
+    try:
+        message = state.office_messages.update_status(reference, body.status)
+    except RuleViolation as violation:
+        raise ApiError(404 if violation.code == "no_message" else 409, violation.message, violation.code) from None
+    return office_message_detail(message)
 
 
 __all__ = ["admin", "public", "session_router"]

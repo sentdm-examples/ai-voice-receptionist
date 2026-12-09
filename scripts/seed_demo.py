@@ -1,12 +1,12 @@
-"""Builds a throwaway demo database for Maple Street Dental, or serves the app on it.
+"""Builds a throwaway demo database for Cedar Court Apartments, a fictional property company, or serves the app on it.
 
     python scripts/seed_demo.py --db /tmp/demo.db
     python scripts/seed_demo.py --db /tmp/demo.db --serve
 
-The calls run through the real call manager, conversation engine, tools, appointment rules and text service. The
-language model, the speech connection and the Sent text gateway are the scripted stand-ins that the tests use, and
-the call and message events are posted to the real /webhooks/sent route with a valid signature. Nothing is sent to
-Sent and no key is needed. The demo clock stands at Wednesday, December 2, 2026 at 3:40 PM in New York.
+The calls go through the real call manager, engine, tools, work order rules and text service. The model, the
+speech connection and the Sent text gateway are the scripted stand-ins from the tests, and call and message events
+are posted to the real /webhooks/sent route with a valid signature. Nothing is sent to Sent and no key is needed.
+The demo clock stands at Wednesday, December 2, 2026 at 3:40 PM in New York.
 """
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from receptionist.calls import SessionInfo  # noqa: E402
-from receptionist.llm import LLMError  # noqa: E402
+from receptionist.config import Settings  # noqa: E402
 from receptionist.main import build_state, create_app  # noqa: E402
-from receptionist.models import Appointment, Call  # noqa: E402
+from receptionist.models import WorkOrder  # noqa: E402
 from receptionist.state import AppState  # noqa: E402
 from receptionist.voice import AgentStatus  # noqa: E402
 from tests.conftest import (  # noqa: E402
@@ -52,8 +52,7 @@ NEW_YORK = ZoneInfo("America/New_York")
 DEMO_NOW = datetime(2026, 12, 2, 15, 40, tzinfo=NEW_YORK).astimezone(UTC)
 NUMBER = "+14155550123"
 PASSWORD = "preview-only"  # noqa: S105
-CHECKUP, FILLING, WHITENING, EMERGENCY = "Checkup and cleaning", "Filling", "Whitening", "Emergency visit"
-GOODBYE = "Thank you for calling Maple Street Dental. Goodbye."
+GOODBYE = "Thank you for calling Cedar Court Apartments. Goodbye."
 
 
 class DemoClock(FakeClock):
@@ -92,14 +91,12 @@ class Scene:
     reason: str
     seconds: int
     text_fails: bool = False
+    day: int = 2
+    transfer_ok: bool = True
 
 
-def local(hour: int, minute: int, second: int = 0) -> datetime:
-    return datetime(2026, 12, 2, hour, minute, second, tzinfo=NEW_YORK).astimezone(UTC)
-
-
-def booking(service: str, day: str, time: str, name: str) -> dict[str, str]:
-    return {"service": service, "date": day, "time": time, "customer_name": name}
+def local(hour: int, minute: int, second: int = 0, day: int = 2) -> datetime:
+    return datetime(2026, 12, day, hour, minute, second, tzinfo=NEW_YORK).astimezone(UTC)
 
 
 def provider_error() -> sent_dm.APIStatusError:
@@ -109,174 +106,289 @@ def provider_error() -> sent_dm.APIStatusError:
     return sent_dm.PermissionDeniedError("forbidden", response=response, body=body)
 
 
+SAFE = {"gas_smell": False, "carbon_monoxide_alarm": False, "water_near_outlets": False, "fire_or_smoke": False}
+DELIVERY_STEPS = {
+    "3C": [("sent", 22)],
+    "1D": [("sent", 18), ("delivered", 41), ("read", 240)],
+}
+SAFETY_CHECK = (
+    "Before anything else, a quick safety check. Do you smell gas, hear an alarm, see water near outlets or see fire?"
+)
+URGENT_LOGGED = "Your request is logged as urgent and the on-call team has been alerted."
+
+
+def issue(name: str, unit: str, category: str, description: str, **answers: bool) -> dict[str, Any]:
+    return {
+        "tenant_name": name,
+        "unit": unit,
+        "category": category,
+        "description": description,
+        **SAFE,
+        **answers,
+    }
+
+
+def routine_call(
+    call_id: str,
+    caller: str,
+    at: tuple[int, int],
+    name: str,
+    unit: str,
+    category: str,
+    problem: str,
+    description: str,
+    *,
+    day: int = 2,
+    text_fails: bool = False,
+    acknowledged: str = "Your request is logged. The office will follow up on the next business day.",
+) -> Scene:
+    """A tenant who reports a problem that is not dangerous: the safety questions, one ticket, a text, a goodbye."""
+    return Scene(
+        call_id,
+        caller,
+        at,
+        [problem, f"No to all of those. I am {name} in {unit}, and you can use this number.", "No, that is all."],
+        [
+            say(SAFETY_CHECK),
+            call("report_issue", issue(name, unit, category, description)),
+            say(f"{acknowledged} Is there anything else?"),
+            call("end_call", text=GOODBYE),
+        ],
+        "agent_hung_up",
+        110,
+        text_fails=text_fails,
+        day=day,
+    )
+
+
 def scenes() -> list[Scene]:
+    """The calls of one night and one morning at Cedar Court Apartments, in the order they happened."""
     return [
         Scene(
-            "call_8f3a1c01",
-            "+14155550142",
-            (8, 12),
-            [
-                "Hi, I would like to book a cleaning.",
-                "Thursday morning at ten would be great. It is Emily Carter.",
-                "No, that is all. Thank you.",
-            ],
-            [
-                call(
-                    "find_slots",
-                    {"service": CHECKUP, "date": "2026-12-03", "before": "12:00"},
-                    text="Let me look at Thursday.",
-                ),
-                say("I have Thursday at 9:00, 10:00 or 11:00 in the morning. Which one works best?"),
-                call("book_appointment", booking(CHECKUP, "2026-12-03", "10:00", "Emily Carter")),
-                say(
-                    "You are booked for a checkup and cleaning on Thursday, December 3 at 10:00 AM, "
-                    "Emily. I have texted the details to this number. Is there anything else?"
-                ),
-                call("end_call", text=GOODBYE),
-            ],
-            "agent_hung_up",
-            134,
-        ),
-        Scene(
-            "call_8f3a1c02",
-            "+14155550157",
-            (9, 3),
-            [
-                "Hello, I have a toothache and need a filling.",
-                "Friday afternoon, two o'clock. Hannah Cole.",
-                "That is everything, thank you.",
-            ],
-            [
-                call("find_slots", {"service": FILLING, "date": "2026-12-04", "after": "13:00"}),
-                say("Friday has openings at 1:00, 2:00 and 3:00 in the afternoon. Which would you like?"),
-                call("book_appointment", booking(FILLING, "2026-12-04", "14:00", "Hannah Cole")),
-                say(
-                    "Done, Hannah. Your filling is on Friday, December 4 at 2:00 PM, and a text is on its "
-                    "way. Anything else?"
-                ),
-                call("end_call", text=GOODBYE),
-            ],
-            "agent_hung_up",
-            118,
-        ),
-        Scene(
-            "call_8f3a1c03",
-            "+14155550168",
-            (10, 25),
-            ["I want to get my teeth whitened.", "Thursday at three. Marcus Lee.", "No, thanks."],
-            [
-                call("find_slots", {"service": WHITENING, "date": "2026-12-03", "after": "14:00"}),
-                say("Thursday I can do 2:00, 3:00 or 4:00 in the afternoon. What suits you?"),
-                call("book_appointment", booking(WHITENING, "2026-12-03", "15:00", "Marcus Lee")),
-                say(
-                    "Marcus, you are booked for whitening on Thursday, December 3 at 3:00 PM. The details "
-                    "are on their way by text. Anything else?"
-                ),
-                call("end_call", text=GOODBYE),
-            ],
-            "agent_hung_up",
-            127,
-        ),
-        Scene(
-            "call_8f3a1c04",
-            None,
-            (11, 10),
-            ["I would like an appointment next week.", "Yes, please put me through."],
-            [
-                call("book_appointment", booking(CHECKUP, "2026-12-08", "10:00", "Alex Murray")),
-                say(
-                    "I am sorry, your number is hidden, so I cannot book or change an appointment on this "
-                    "call. I can put you through to the front desk. Would you like that?"
-                ),
-                call("transfer_to_front_desk", text="Of course. One moment."),
-            ],
-            "transferred",
-            58,
-        ),
-        Scene(
-            "call_8f3a1c0b",
-            "+14155550164",
-            (11, 30),
-            ["My front tooth chipped last night.", "Friday at nine would be perfect. Tom Becker.", "No, thank you."],
-            [
-                call("find_slots", {"service": EMERGENCY, "date": "2026-12-04", "before": "11:00"}),
-                say("Friday I can see you at 9:00, 9:30 or 10:00. Which would you like?"),
-                call("book_appointment", booking(EMERGENCY, "2026-12-04", "09:00", "Tom Becker")),
-                say(
-                    "You are booked for an emergency visit on Friday, December 4 at 9:00 AM, Tom. A text "
-                    "with the details is on its way. Anything else?"
-                ),
-                call("end_call", text=GOODBYE),
-            ],
-            "agent_hung_up",
-            96,
-        ),
-        Scene(
-            "call_8f3a1c05",
-            "+14155550175",
-            (11, 48),
-            ["Hi, my crown came loose and I need to be seen today."],
-            [LLMError("timeout", "The language model did not answer within 12 seconds.")],
-            "transferred",
-            31,
-        ),
-        Scene(
-            "call_8f3a1c06",
+            "call_c0a10001",
             "+14155550183",
-            (12, 30),
-            ["I need a checkup.", "Saturday at nine thirty. Grace Nguyen.", "No, that is everything."],
+            (20, 15),
+            ["There is a gas smell in my kitchen.", "Only the gas. I am Grace Nguyen in 4A."],
             [
-                call("find_slots", {"service": CHECKUP, "date": "2026-12-05"}),
-                say("Saturday has 9:00, 9:30 and 10:00. Which one would you like?"),
-                call("book_appointment", booking(CHECKUP, "2026-12-05", "09:30", "Grace Nguyen")),
-                say(
-                    "You are booked for Saturday, December 5 at 9:30 AM, Grace. The text with the details "
-                    "did not go through, so please expect a call from the front desk to confirm. Anything else?"
+                say("I am sorry to hear that. Is there fire, smoke, an alarm or water near an outlet as well?"),
+                call(
+                    "report_issue",
+                    issue(
+                        "Grace Nguyen",
+                        "4A",
+                        "Gas smell or carbon monoxide alarm",
+                        "Gas smell in the kitchen",
+                        gas_smell=True,
+                    ),
                 ),
+            ],
+            "transferred",
+            48,
+            day=1,
+        ),
+        Scene(
+            "call_c0a10002",
+            "+14155550133",
+            (21, 10),
+            ["Hi, I have a question about my rent.", "Owen Park, call me back at 415 555 0133.", "Thanks."],
+            [
+                call("transfer_to_front_desk"),
+                say("The office is closed right now. May I take your name and what it is about?"),
+                call(
+                    "leave_message",
+                    {
+                        "name": "Owen Park",
+                        "topic": "rent",
+                        "message": "Question about the rent charge for December. Please call me back.",
+                        "callback_phone": "+14155550133",
+                    },
+                ),
+                say("Thank you, Owen. I saved your message and the office reads it on the next business day."),
                 call("end_call", text=GOODBYE),
             ],
             "agent_hung_up",
-            146,
-            text_fails=True,
+            71,
+            day=1,
+        ),
+        routine_call(
+            "call_c0a10003",
+            "+14155550142",
+            (22, 40),
+            "Dana Whitfield",
+            "2A",
+            "No heat",
+            "The heat has been out in my apartment since dinner.",
+            "The heat has been out since dinner",
+            day=1,
+            acknowledged=URGENT_LOGGED,
         ),
         Scene(
-            "call_8f3a1c07",
-            "+14155550157",
-            (13, 20),
+            "call_c0a10004",
+            "+14155550142",
+            (23, 5),
+            ["Hi, it is Dana again. The heat is still out and it is getting colder.", "No to all of those.", "Thanks."],
             [
-                "Hi, it is Hannah again. I need to move my appointment.",
-                "Monday morning would be best.",
-                "Eleven is perfect.",
+                say(SAFETY_CHECK),
+                call("report_issue", issue("Dana Whitfield", "2A", "No heat", "Heat still out and getting colder")),
+                say("I added that to your open request. The on-call team has it. Is there anything else?"),
+                call("end_call", text=GOODBYE),
+            ],
+            "agent_hung_up",
+            84,
+            day=1,
+        ),
+        routine_call(
+            "call_c0a10005",
+            "+14155550168",
+            (23, 50),
+            "Elena Ruiz",
+            "1D",
+            "Lockout",
+            "I am locked out of my apartment.",
+            "Locked out of the apartment, keys inside",
+            day=1,
+            acknowledged=URGENT_LOGGED,
+        ),
+        Scene(
+            "call_c0a10006",
+            "+14155550175",
+            (2, 30),
+            [
+                "Water is pouring from my bathroom ceiling.",
+                "Yes, it is near the light. Hannah Cole in 6C.",
+                "Okay, I am leaving.",
+            ],
+            [
+                say("Is there water near an outlet or the breaker box, or any fire, smoke or gas?"),
+                call(
+                    "report_issue",
+                    issue(
+                        "Hannah Cole",
+                        "6C",
+                        "Active flooding",
+                        "Water pouring from the bathroom ceiling",
+                        water_near_outlets=True,
+                    ),
+                ),
+                say(
+                    "I could not reach the on-call team, but the office has been told. "
+                    "Leave the unit and call 911 if anyone is in danger."
+                ),
+                call("end_call", text="Stay safe."),
+            ],
+            "agent_hung_up",
+            93,
+            transfer_ok=False,
+        ),
+        routine_call(
+            "call_c0a10007",
+            "+14155550157",
+            (7, 10),
+            "Marcus Hill",
+            "3C",
+            "Appliance or fixture",
+            "My dishwasher is not draining.",
+            "Dishwasher is not draining",
+        ),
+        Scene(
+            "call_c0a1000c",
+            "+14155550151",
+            (7, 45),
+            [
+                "Hello, I would like to ask about a lease for a two bedroom.",
+                "Priya Shah. Please ask someone to call me about the two bedroom units.",
+                "No, thank you.",
+            ],
+            [
+                call("transfer_to_front_desk"),
+                say("The office is closed right now. May I take your name and what it is about?"),
+                call(
+                    "leave_message",
+                    {
+                        "name": "Priya Shah",
+                        "topic": "leasing",
+                        "message": "Interested in a two bedroom lease. Please call back about available units and "
+                        "move in dates.",
+                    },
+                ),
+                say("Thank you, Priya. I saved your message and the office reads it on the next business day."),
+                call("end_call", text=GOODBYE),
+            ],
+            "agent_hung_up",
+            67,
+        ),
+        routine_call(
+            "call_c0a10008",
+            "+14155550164",
+            (8, 5),
+            "Tom Becker",
+            "5B",
+            "Clogged sink or toilet",
+            "The toilet in my bathroom is clogged.",
+            "Toilet is clogged",
+        ),
+        routine_call(
+            "call_c0a10009",
+            "+14155550191",
+            (9, 20),
+            "Liam Walker",
+            "2B",
+            "Pests",
+            "I keep seeing ants in the kitchen.",
+            "Ants in the kitchen",
+            text_fails=True,
+            acknowledged="Your request is logged, but the text with the ticket number did not go through. "
+            "The office can confirm it.",
+        ),
+        Scene(
+            "call_c0a1000a",
+            "+14155550157",
+            (11, 30),
+            ["Hi, I called this morning about my dishwasher. What is happening with it?", "Great, thank you."],
+            [
+                call("check_my_request"),
+                say("Your request for unit 3C is logged and still open. The office will follow up. Anything else?"),
+                call("end_call", text=GOODBYE),
+            ],
+            "agent_hung_up",
+            52,
+        ),
+        Scene(
+            "call_c0a1000b",
+            "+14155550144",
+            (13, 5),
+            ["I would like to ask about renewing my lease."],
+            [call("transfer_to_front_desk", text="That is a question for the office. One moment.")],
+            "transferred",
+            36,
+        ),
+        Scene(
+            "call_c0a1000d",
+            "+14155550126",
+            (14, 20),
+            [
+                "I need to complain about the noise from the unit above mine.",
+                "Yes, please leave a message. I am Samuel Okoye in 3A.",
                 "No, that is all.",
             ],
             [
-                call("find_my_appointment"),
-                say("I see your filling on Friday, December 4 at 2:00 PM. What day would you prefer instead?"),
-                call("find_slots", {"service": FILLING, "date": "2026-12-07", "before": "13:00"}),
-                say("Monday has 10:00, 11:00 and 11:30 in the morning. Which one would you like?"),
-                call("reschedule_appointment", {"date": "2026-12-07", "time": "11:00"}),
-                say(
-                    "Your filling is now Monday, December 7 at 11:00 AM, and I have sent you a new text. Anything else?"
+                call("transfer_to_front_desk", text="That is a question for the office. One moment."),
+                say("I am sorry, nobody at the office picked up. I can leave a message for them. What is your name?"),
+                call(
+                    "leave_message",
+                    {
+                        "name": "Samuel Okoye",
+                        "topic": "complaint",
+                        "message": "Loud music and stomping from the unit above 3A most nights after 11 PM. "
+                        "Please speak to the neighbor.",
+                    },
                 ),
+                say("I saved your message for the office. They read messages on the next business day. Anything else?"),
                 call("end_call", text=GOODBYE),
             ],
             "agent_hung_up",
-            102,
-        ),
-        Scene(
-            "call_8f3a1c08",
-            "+14155550168",
-            (14, 5),
-            ["I have to cancel my whitening, something came up.", "Yes, cancel it please.", "No, thanks."],
-            [
-                call("find_my_appointment"),
-                say("I found your whitening on Thursday, December 3 at 3:00 PM. Would you like me to cancel it?"),
-                call("cancel_appointment"),
-                say("It is cancelled, Marcus. Call us any time to book another visit. Anything else?"),
-                call("end_call", text=GOODBYE),
-            ],
-            "agent_hung_up",
-            64,
+            88,
+            transfer_ok=False,
         ),
     ]
 
@@ -309,7 +421,7 @@ class Demo:
         self.event("call.initiated", scene.call_id, moment)
         self.event("call.answered", scene.call_id, moment + timedelta(seconds=4))
         self.event("call.agent_connected", scene.call_id, moment + timedelta(seconds=5))
-        port = FakePort()
+        port = FakePort(transfer_ok=scene.transfer_ok)
         info = SessionInfo(scene.call_id, session_id, scene.caller, NUMBER, moment + timedelta(seconds=5))
         self.clock.set(moment + timedelta(seconds=5))
         await self.state.manager.start(port, info)
@@ -321,7 +433,7 @@ class Demo:
         self.event("call.completed", scene.call_id, moment + timedelta(seconds=seconds), duration_seconds=seconds)
 
     async def run(self, scene: Scene) -> None:
-        moment = local(*scene.at)
+        moment = local(*scene.at, day=scene.day)
         self.llm.push(*scene.steps)
         port, session_id = await self.open(scene, moment)
         gap = max(6, (scene.seconds - 12) // (len(scene.said) + 1))
@@ -334,48 +446,17 @@ class Demo:
             reason = "caller_hung_up"
         await self.close(scene, session_id, moment, reason, scene.seconds)
 
-    async def hung_up_and_refused(self) -> None:
-        held = Scene("call_8f3a1c09", "+14155550191", (14, 50), [], [], "caller_hung_up", 138)
-        refused = Scene("call_8f3a1c0a", "+14155550192", (14, 52), [], [], "transferred", 16)
-        moment = local(*held.at)
-        self.llm.push(
-            call("find_slots", {"service": FILLING, "date": "2026-12-04", "after": "15:00"}),
-            say("Friday has 3:00, 3:30 and 4:00 in the afternoon. Which would you like?"),
-            say("Three thirty is open. May I have your name for the booking?"),
-        )
-        port, session_id = await self.open(held, moment)
-        for index, line in enumerate(["I need a filling on Friday, after three.", "Three thirty is good."], 1):
-            self.clock.set(moment + timedelta(seconds=20 * index))
-            await self.state.manager.hear(session_id, line, False)
-            await self.idle(session_id)
-        busy, busy_session = await self.open(refused, local(*refused.at))
-        assert busy.kinds() == ["say", "transfer"], busy.kinds()
-        await self.close(refused, busy_session, local(*refused.at), "transferred", refused.seconds)
-        port.close()
-        await self.close(held, session_id, moment, "caller_hung_up", held.seconds)
-
-    def deliver(self) -> None:
-        texts = [
-            ("msg-1", [("sent", 20), ("delivered", 41)], (8, 12)),
-            ("msg-2", [("sent", 18), ("delivered", 37), ("read", 300)], (9, 3)),
-            ("msg-3", [("sent", 25), ("delivered", 52)], (10, 25)),
-            ("msg-4", [("sent", 19), ("delivered", 44)], (11, 30)),
-            ("msg-5", [("sent", 22)], (13, 20)),
-        ]
-        for message_id, steps, at in texts:
-            for status, seconds in steps:
-                self.text_event(message_id, status, local(*at) + timedelta(seconds=seconds + 100))
-
-    def align_times(self) -> None:
+    def deliver_tickets(self) -> None:
+        """Posts signed delivery events for the ticket texts, with the message ids that the database holds."""
         with self.state.db.session() as session:
-            for appointment in session.scalars(select(Appointment)):
-                started = session.get(Call, appointment.call_id) if appointment.call_id else None
-                if started is not None:
-                    appointment.created_at = started.started_at + timedelta(seconds=90)
-                    appointment.updated_at = appointment.created_at
-                    if appointment.sms_status == "failed":
-                        appointment.sms_status_at = appointment.created_at
-            session.commit()
+            texts = [
+                (order.unit, order.sms_message_id, order.sms_status_at or order.created_at)
+                for order in session.scalars(select(WorkOrder).where(WorkOrder.sms_message_id.is_not(None)))
+            ]
+        for unit, message_id, at in texts:
+            assert message_id is not None
+            for status, seconds in DELIVERY_STEPS.get(unit, [("sent", 20), ("delivered", 45)]):
+                self.text_event(message_id, status, at + timedelta(seconds=seconds))
 
 
 async def seed(path: Path) -> None:
@@ -385,16 +466,39 @@ async def seed(path: Path) -> None:
         if scene.text_fails:
             sms.errors.append(provider_error())
         await demo.run(scene)
-    await demo.hung_up_and_refused()
-    demo.deliver()
-    demo.align_times()
+    update_tickets(state, clock)
+    update_messages(state, clock)
+    demo.deliver_tickets()
     clock.set(DEMO_NOW)
     env.client.__exit__(None, None, None)
 
 
-def open_world(path: Path) -> tuple[AppState, Env, FakeSms, ScriptedLLM, FakeClock]:
+def ticket_of(state: AppState, unit: str) -> str:
+    with state.db.session() as session:
+        order = session.scalars(select(WorkOrder).where(WorkOrder.unit == unit)).one()
+        return order.ticket
+
+
+def update_tickets(state: AppState, clock: FakeClock) -> None:
+    """The office works through some tickets after the morning calls, and each change sends its status text."""
+    changes = [(11, 45, "4A", "resolved"), (11, 50, "3C", "in_progress"), (11, 55, "2A", "scheduled")]
+    for hour, minute, unit, status in changes:
+        clock.set(local(hour, minute))
+        ticket = ticket_of(state, unit)
+        state.work_orders.update_status(ticket, status)
+        state.work_order_sms.send(ticket)
+
+
+def update_messages(state: AppState, clock: FakeClock) -> None:
+    """The office reads the overnight message about rent and marks it handled. The other two stay open."""
+    clock.set(local(11, 40))
+    state.office_messages.update_status("MSG-2001", "handled")
+
+
+def open_world(path: Path, **overrides: Any) -> tuple[AppState, Env, FakeSms, ScriptedLLM, FakeClock]:
     settings = make_settings(
-        f"sqlite:///{path}", admin_password=PASSWORD, max_concurrent_calls=1, front_desk_number=FRONT_DESK
+        f"sqlite:///{path}",
+        **{"admin_password": PASSWORD, "max_concurrent_calls": 5, "front_desk_number": FRONT_DESK, **overrides},
     )
     clock = FakeClock(local(8, 0))
     sms, llm = FakeSms(), ScriptedLLM()
@@ -404,13 +508,19 @@ def open_world(path: Path) -> tuple[AppState, Env, FakeSms, ScriptedLLM, FakeClo
     return state, Env(state, settings, clock, sms, healthy_admin(), llm, client), sms, llm, clock
 
 
-def serve(path: Path, port: int) -> None:
+def served_state(path: Path) -> tuple[Settings, AppState]:
+    """The app state of the demo server. The Sent stand-ins describe a healthy account, so readiness is all OK."""
     settings = make_settings(f"sqlite:///{path}", admin_password=PASSWORD, front_desk_number=FRONT_DESK)
     status = AgentStatus()
     status.set("connected", "Connected to Sent. Protocol 1, up to 5 calls.")
     state = build_state(
         settings, gateway=ServedSms(), admin=healthy_admin(), llm=AlwaysOk(), clock=DemoClock(DEMO_NOW), status=status
     )
+    return settings, state
+
+
+def serve(path: Path, port: int) -> None:
+    settings, state = served_state(path)
     print(f"Serving the demo on http://127.0.0.1:{port}. The admin password is in the README.")
     uvicorn.run(create_app(settings, state=state), host="127.0.0.1", port=port, log_level="warning")
 

@@ -1,17 +1,32 @@
 from __future__ import annotations
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .auth import is_secure
+
 MAX_BODY_BYTES = 100_000
 TOO_LARGE = "The request is too large."
+
+# The pages load their own script, style, font and image files only, and put no style or script in the markup. The
+# browser call card needs more in connect-src, because the vendored voice client (static/vendor/sent-voice-client)
+# fetches from the Sent API (token exchange and call events) and from the Sinch calling engine that Sent uses (REST
+# calls to *.api.sinch.com and rtc.sinch.com). The call audio itself goes over WebRTC, which the policy does not
+# cover.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self' wss: https://api.sent.dm https://*.api.sinch.com https://rtc.sinch.com; "
+    "frame-ancestors 'none'"
+)
+HSTS = "max-age=31536000"
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
 }
 
 
@@ -21,9 +36,10 @@ class BodyTooLarge(HTTPException):
 
 
 class HardeningMiddleware:
-    def __init__(self, app: ASGIApp, max_body: int = MAX_BODY_BYTES) -> None:
+    def __init__(self, app: ASGIApp, max_body: int = MAX_BODY_BYTES, proxy_hops: int = 0) -> None:
         self.app = app
         self.max_body = max_body
+        self.proxy_hops = proxy_hops
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -31,12 +47,15 @@ class HardeningMiddleware:
             return
 
         cache_rule = "no-store" if scope["path"].startswith("/api/") else "no-cache"
+        secure = is_secure(Request(scope), self.proxy_hops)
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
+                if secure:
+                    headers.setdefault("Strict-Transport-Security", HSTS)
                 headers.setdefault("Cache-Control", cache_rule)
             await send(message)
 

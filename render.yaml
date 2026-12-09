@@ -20,10 +20,12 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: BUSINESS_NAME
-        value: Maple Street Dental
+        value: Cedar Court Apartments
       - key: BUSINESS_TIMEZONE
         value: America/New_York
       - key: FRONT_DESK_NUMBER
+        sync: false
+      - key: ON_CALL_NUMBER
         sync: false
       - key: TRUST_PROXY
         value: "1"

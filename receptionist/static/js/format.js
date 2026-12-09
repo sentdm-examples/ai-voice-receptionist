@@ -7,10 +7,10 @@ const CALL_STATUS = {
 };
 
 const OUTCOME = {
-  booked: 'Booked',
-  rescheduled: 'Rescheduled',
-  cancelled: 'Cancelled',
   transferred: 'Transferred',
+  reported: 'Ticket logged',
+  checked: 'Request checked',
+  message_left: 'Message left',
 };
 
 const TEXT_STATUS = {
@@ -28,9 +28,7 @@ const TEXT_STATUS = {
 
 const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', rcs: 'RCS', mms: 'MMS' };
 const TEXT_PROBLEMS = new Set(['failed', 'blocked', 'filtered']);
-const RESEND_STATUSES = new Set(['failed', 'blocked', 'filtered', 'cancelled', 'pending']);
 const LOST_REASONS = new Set(['session_lost', 'agent_unreachable']);
-const BOOKING_OUTCOMES = new Set(['booked', 'rescheduled', 'cancelled']);
 
 /**
  * @param {Record<string, string>} labels
@@ -76,7 +74,7 @@ export function callStatusTone(status) {
  * @returns {'good' | 'info' | ''}
  */
 export function outcomeTone(outcome) {
-  if (outcome === 'booked' || outcome === 'rescheduled') return 'good';
+  if (outcome === 'reported' || outcome === 'message_left') return 'good';
   if (outcome === 'transferred') return 'info';
   return '';
 }
@@ -139,30 +137,6 @@ export function callNeedsAttention(call) {
 }
 
 /**
- * @param {{ outcome: string | null }} call
- * @returns {boolean}
- */
-export function callIsBooking(call) {
-  return call.outcome !== null && BOOKING_OUTCOMES.has(call.outcome);
-}
-
-/**
- * @param {{ upcoming: boolean, smsStatus: string }} appointment
- * @returns {boolean}
- */
-export function appointmentNeedsAttention(appointment) {
-  return appointment.upcoming && TEXT_PROBLEMS.has(appointment.smsStatus);
-}
-
-/**
- * @param {{ upcoming: boolean, smsStatus: string }} appointment
- * @returns {boolean}
- */
-export function canResend(appointment) {
-  return appointment.upcoming && RESEND_STATUSES.has(appointment.smsStatus);
-}
-
-/**
  * @param {number | null | undefined} seconds
  * @returns {string}
  */
@@ -179,7 +153,7 @@ export function formatDuration(seconds) {
 let timeZone;
 
 /**
- * Shows every time in the business time zone, so a call and an appointment use the same clock.
+ * Shows every time in the business time zone, so a call and a ticket use the same clock.
  * @param {string | undefined} zone
  */
 export function setTimeZone(zone) {

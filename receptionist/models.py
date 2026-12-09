@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -31,27 +31,40 @@ class Base(DeclarativeBase):
     pass
 
 
-class Appointment(Base):
-    __tablename__ = "appointments"
+TICKET_OFFSET = 1000
+
+
+class WorkOrder(Base):
+    """A maintenance request. The ticket number comes from the integer key, which the database hands out one at a
+    time, so two calls at once can never get the same number."""
+
+    __tablename__ = "work_orders"
     __table_args__ = (
-        Index(
-            "uq_one_active_per_phone",
-            "phone",
-            unique=True,
-            sqlite_where=text("status = 'booked'"),
-            postgresql_where=text("status = 'booked'"),
-        ),
-        Index("ix_appointments_starts_at", "starts_at"),
+        Index("ix_work_orders_phone", "phone", "status"),
+        Index("ix_work_orders_created_at", "created_at"),
+        {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    phone: Mapped[str] = mapped_column(String(20))
-    sms_phone: Mapped[str] = mapped_column(String(20))
-    customer_name: Mapped[str] = mapped_column(String(60))
-    service: Mapped[str] = mapped_column(String(60))
-    starts_at: Mapped[datetime] = mapped_column(UtcDateTime)
-    ends_at: Mapped[datetime] = mapped_column(UtcDateTime)
-    status: Mapped[str] = mapped_column(String(12), default="booked")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    callback_phone: Mapped[str] = mapped_column(String(20))
+    # Not used any more. Texts go to `phone`, the caller ID. The column stays so that a database made by an earlier
+    # version, where it is NOT NULL, still accepts new rows.
+    sms_phone: Mapped[str] = mapped_column(String(20), default="")
+    # Where the texts of this ticket go when that is not the caller ID. It is set only from BROWSER_CALL_TEXT_NUMBER,
+    # for a call from the admin page, and is empty for every other call. Empty means `phone`. A new column and not
+    # `sms_phone`, because an old row can still hold a number there that a model once chose.
+    text_phone: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    tenant_name: Mapped[str] = mapped_column(String(60))
+    unit: Mapped[str] = mapped_column(String(30))
+    category: Mapped[str] = mapped_column(String(60))
+    urgency: Mapped[str] = mapped_column(String(10))
+    action: Mapped[str] = mapped_column(String(10))
+    description: Mapped[str] = mapped_column(Text)
+    safety_answers: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String(12), default="open")
+    needs_office: Mapped[bool] = mapped_column(Boolean, default=False)
+    needs_office_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     call_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     sms_status: Mapped[str] = mapped_column(String(16), default="pending")
@@ -64,16 +77,16 @@ class Appointment(Base):
     sms_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
-    cancelled_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
+    @property
+    def ticket(self) -> str:
+        return f"WO-{TICKET_OFFSET + self.id}"
 
-class AppointmentUnit(Base):
-    """One row per five minutes an active appointment occupies. The primary key makes a double booking impossible."""
-
-    __tablename__ = "appointment_units"
-
-    unit: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    appointment_id: Mapped[str] = mapped_column(ForeignKey("appointments.id", ondelete="CASCADE"), index=True)
+    @property
+    def text_to(self) -> str:
+        """The number that every text of this ticket goes to: the operator's override when the ticket has one,
+        otherwise the caller ID. Empty when there is none, which means no text."""
+        return self.text_phone or self.phone
 
 
 class Call(Base):
@@ -128,3 +141,35 @@ class WebhookEvent(Base):
     applied: Mapped[bool] = mapped_column(Boolean, default=False)
     received_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     payload: Mapped[str] = mapped_column(Text)
+
+
+MESSAGE_OFFSET = 2000
+
+
+class OfficeMessage(Base):
+    """A message that a caller left for the office, for example about leasing, rent or a complaint. The reference
+    comes from the integer key the way a ticket number does, so two calls at once never share one."""
+
+    __tablename__ = "office_messages"
+    __table_args__ = (
+        Index("ix_office_messages_phone", "phone", "created_at"),
+        Index("ix_office_messages_status", "status", "created_at"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # The caller ID of the call. Empty when the number is hidden. Nothing is ever sent to it.
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    caller_name: Mapped[str] = mapped_column(String(60))
+    # A number the caller gave for the office to call. A note only, empty when none was given.
+    callback_phone: Mapped[str] = mapped_column(String(20), default="")
+    topic: Mapped[str] = mapped_column(String(12))
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="open")
+    call_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+    @property
+    def reference(self) -> str:
+        return f"MSG-{MESSAGE_OFFSET + self.id}"

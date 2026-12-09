@@ -50,7 +50,7 @@ CODES: dict[str, tuple[str, str]] = {
     ),
     "BUSINESS_005": (
         "The confirmation template is not approved yet.",
-        "Wait for approval, or set another name in TEMPLATE_CONFIRMATION.",
+        "Wait for approval, or set another name in TEMPLATE_WORK_ORDER.",
     ),
     "VALIDATION_008": (
         "Sent rejected a value in the template.",

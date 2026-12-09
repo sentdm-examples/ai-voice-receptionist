@@ -21,9 +21,16 @@ class HeaderError(Exception):
 class Delivery:
     version: int
     signed_id: str
-    event_id: str
     timestamp: str
     signature: str
+
+    def dedupe_key(self, body: bytes) -> str:
+        """What names this event in the table of seen events: a digest of the signed id and the body, both of which
+        the signature covers. The `x-webhook-event-id` header is not signed, so whoever holds one captured request
+        could replay it under a new value of it. A retry of the same event has the same body, and the key is the same
+        for the `webhook-*` and the `x-webhook-*` form of one signed message."""
+        digest = hashlib.sha256(self.signed_id.encode() + b"\n" + body)
+        return digest.hexdigest()
 
 
 def read_headers(headers: Mapping[str, str]) -> Delivery:
@@ -33,14 +40,13 @@ def read_headers(headers: Mapping[str, str]) -> Delivery:
         signature = headers.get("webhook-signature")
         if not (webhook_id and timestamp and signature):
             raise HeaderError("missing_headers", "Required webhook headers are missing.", 400)
-        return Delivery(2, webhook_id, webhook_id, timestamp, signature)
+        return Delivery(2, webhook_id, timestamp, signature)
     signed_id = headers.get("x-webhook-id")
-    event_id = headers.get("x-webhook-event-id")
     timestamp = headers.get("x-webhook-timestamp")
     signature = headers.get("x-webhook-signature")
-    if not (signed_id and event_id and timestamp and signature):
+    if not (signed_id and timestamp and signature):
         raise HeaderError("missing_headers", "Required webhook headers are missing.", 400)
-    return Delivery(1, signed_id, event_id, timestamp, signature)
+    return Delivery(1, signed_id, timestamp, signature)
 
 
 def check_timestamp(value: str, now: float) -> None:
@@ -50,18 +56,21 @@ def check_timestamp(value: str, now: float) -> None:
         raise HeaderError("timestamp_out_of_range", "The webhook timestamp is outside the allowed window.", 401)
 
 
-def signature_matches(secret: str, delivery: Delivery, body: bytes) -> bool:
+def matching_signature(secret: str, delivery: Delivery, body: bytes) -> str | None:
+    """The entry of the signature header that is valid for this delivery, or None. The header may list several
+    entries, and only the valid one is covered by the signature check, so a replay guard keys on this entry and
+    never on the whole header."""
     try:
         key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
     except (binascii.Error, ValueError):
-        return False
+        return None
     if not key:
-        return False
+        return None
     signed = f"{delivery.signed_id}.{delivery.timestamp}.".encode() + body
     digest = hmac.new(key, signed, hashlib.sha256).digest()
     expected = ("v1," + base64.b64encode(digest).decode()).encode()
-    matched = False
+    matched: str | None = None
     for token in delivery.signature.split():
         if hmac.compare_digest(token.encode(), expected):
-            matched = True
+            matched = token
     return matched

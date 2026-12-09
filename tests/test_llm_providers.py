@@ -16,20 +16,20 @@ from .standin import Reply, StandIn
 KEY = "sk-test-secret-key"
 TOOLS = [
     ToolSpec(
-        "find_slots",
-        "List free times.",
-        {"type": "object", "properties": {"date": {"type": "string"}}, "required": ["date"]},
+        "look_up_unit",
+        "Look up a unit.",
+        {"type": "object", "properties": {"unit": {"type": "string"}}, "required": ["unit"]},
     )
 ]
 CONVERSATION = [
     Message("user", "The call has connected."),
     Message("assistant", "Thank you for calling."),
-    Message("user", "I need a slot on Thursday"),
-    Message("assistant", "Let me look.", (ToolCall("tool_1", "find_slots", {"date": "2026-12-03"}),)),
-    Message("user", tool_results=(ToolResultItem("tool_1", "Free times: 09:00", False),)),
+    Message("user", "My sink is leaking"),
+    Message("assistant", "Let me look.", (ToolCall("tool_1", "look_up_unit", {"unit": "4B"}),)),
+    Message("user", tool_results=(ToolResultItem("tool_1", "Open tickets: none", False),)),
 ]
-ANTHROPIC_OK = {"content": [{"type": "text", "text": "I have nine."}], "stop_reason": "end_turn"}
-OPENAI_OK = {"choices": [{"message": {"role": "assistant", "content": "I have nine."}}]}
+ANTHROPIC_OK = {"content": [{"type": "text", "text": "I found none."}], "stop_reason": "end_turn"}
+OPENAI_OK = {"choices": [{"message": {"role": "assistant", "content": "I found none."}}]}
 
 
 @pytest.fixture
@@ -88,30 +88,30 @@ async def test_anthropic_sends_the_documented_request(standin: StandIn) -> None:
         "messages": [
             {"role": "user", "content": "The call has connected."},
             {"role": "assistant", "content": "Thank you for calling."},
-            {"role": "user", "content": "I need a slot on Thursday"},
+            {"role": "user", "content": "My sink is leaking"},
             {
                 "role": "assistant",
                 "content": [
                     {"type": "text", "text": "Let me look."},
-                    {"type": "tool_use", "id": "tool_1", "name": "find_slots", "input": {"date": "2026-12-03"}},
+                    {"type": "tool_use", "id": "tool_1", "name": "look_up_unit", "input": {"unit": "4B"}},
                 ],
             },
             {
                 "role": "user",
                 "content": [
-                    {"type": "tool_result", "tool_use_id": "tool_1", "content": "Free times: 09:00", "is_error": False}
+                    {"type": "tool_result", "tool_use_id": "tool_1", "content": "Open tickets: none", "is_error": False}
                 ],
             },
         ],
         "tools": [
             {
-                "name": "find_slots",
-                "description": "List free times.",
-                "input_schema": {"type": "object", "properties": {"date": {"type": "string"}}, "required": ["date"]},
+                "name": "look_up_unit",
+                "description": "Look up a unit.",
+                "input_schema": {"type": "object", "properties": {"unit": {"type": "string"}}, "required": ["unit"]},
             }
         ],
     }
-    assert completion == Completion(text="I have nine.")
+    assert completion == Completion(text="I found none.")
 
 
 @pytest.mark.anyio
@@ -140,14 +140,14 @@ async def test_anthropic_reads_text_and_tool_use_blocks(standin: StandIn) -> Non
         {
             "content": [
                 {"type": "text", "text": "One moment."},
-                {"type": "tool_use", "id": "tu_1", "name": "find_slots", "input": {"date": "2026-12-03"}},
+                {"type": "tool_use", "id": "tu_1", "name": "look_up_unit", "input": {"unit": "4B"}},
                 {"type": "text", "text": "  Looking.  "},
             ]
         },
     )
     completion = await anthropic(standin).complete("s", [Message("user", "hi")], TOOLS)
     assert completion.text == "One moment. Looking."
-    assert completion.tool_calls == (ToolCall("tu_1", "find_slots", {"date": "2026-12-03"}),)
+    assert completion.tool_calls == (ToolCall("tu_1", "look_up_unit", {"unit": "4B"}),)
 
 
 @pytest.mark.anyio
@@ -170,7 +170,7 @@ async def test_openai_sends_the_documented_request(standin: StandIn) -> None:
             {"role": "system", "content": "You are a receptionist."},
             {"role": "user", "content": "The call has connected."},
             {"role": "assistant", "content": "Thank you for calling."},
-            {"role": "user", "content": "I need a slot on Thursday"},
+            {"role": "user", "content": "My sink is leaking"},
             {
                 "role": "assistant",
                 "content": "Let me look.",
@@ -178,24 +178,24 @@ async def test_openai_sends_the_documented_request(standin: StandIn) -> None:
                     {
                         "id": "tool_1",
                         "type": "function",
-                        "function": {"name": "find_slots", "arguments": '{"date": "2026-12-03"}'},
+                        "function": {"name": "look_up_unit", "arguments": '{"unit": "4B"}'},
                     }
                 ],
             },
-            {"role": "tool", "tool_call_id": "tool_1", "content": "Free times: 09:00"},
+            {"role": "tool", "tool_call_id": "tool_1", "content": "Open tickets: none"},
         ],
         "tools": [
             {
                 "type": "function",
                 "function": {
-                    "name": "find_slots",
-                    "description": "List free times.",
-                    "parameters": {"type": "object", "properties": {"date": {"type": "string"}}, "required": ["date"]},
+                    "name": "look_up_unit",
+                    "description": "Look up a unit.",
+                    "parameters": {"type": "object", "properties": {"unit": {"type": "string"}}, "required": ["unit"]},
                 },
             }
         ],
     }
-    assert completion == Completion(text="I have nine.")
+    assert completion == Completion(text="I found none.")
 
 
 @pytest.mark.anyio
@@ -229,7 +229,7 @@ async def test_openai_reads_tool_calls_and_parses_json_arguments(standin: StandI
                             {
                                 "id": "c1",
                                 "type": "function",
-                                "function": {"name": "find_slots", "arguments": '{"date": "2026-12-03"}'},
+                                "function": {"name": "look_up_unit", "arguments": '{"unit": "4B"}'},
                             },
                             {"id": "c2", "type": "function", "function": {"name": "end_call", "arguments": ""}},
                         ],
@@ -241,7 +241,7 @@ async def test_openai_reads_tool_calls_and_parses_json_arguments(standin: StandI
     completion = await openai(standin).complete("s", [Message("user", "hi")], TOOLS)
     assert completion.text == ""
     assert completion.tool_calls == (
-        ToolCall("c1", "find_slots", {"date": "2026-12-03"}),
+        ToolCall("c1", "look_up_unit", {"unit": "4B"}),
         ToolCall("c2", "end_call", {}),
     )
 
@@ -260,7 +260,7 @@ async def test_openai_flags_malformed_tool_arguments(standin: StandIn, arguments
                 {
                     "message": {
                         "content": "",
-                        "tool_calls": [{"id": "c1", "function": {"name": "find_slots", "arguments": arguments}}],
+                        "tool_calls": [{"id": "c1", "function": {"name": "look_up_unit", "arguments": arguments}}],
                     }
                 }
             ]
@@ -311,7 +311,7 @@ async def test_transient_errors_are_retried_and_then_succeed(standin: StandIn, s
     standin.on("POST", "/v1/messages", Reply(status, {"error": {"message": "busy"}}), Reply(status, {}), ANTHROPIC_OK)
     sleeps = Sleeps()
     completion = await anthropic(standin, sleeps).complete("s", [Message("user", "hi")], [])
-    assert completion.text == "I have nine."
+    assert completion.text == "I found none."
     assert len(standin.requests) == 3
     assert len(sleeps.delays) == 2
 

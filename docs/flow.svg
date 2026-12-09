@@ -6,25 +6,25 @@
 <text x="72" y="159" fill="#130f0c" font-weight="600">Call</text>
 <rect x="16" y="214" width="1068" height="144" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="286" r="15" fill="#130f0c"/><text x="46" y="291" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">2</text>
-<text x="72" y="291" fill="#130f0c" font-weight="600">Greet</text>
+<text x="72" y="291" fill="#130f0c" font-weight="600">Safety</text>
 <rect x="16" y="368" width="1068" height="144" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="440" r="15" fill="#130f0c"/><text x="46" y="445" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">3</text>
-<text x="72" y="445" fill="#130f0c" font-weight="600">Decide</text>
+<text x="72" y="445" fill="#130f0c" font-weight="600">Triage</text>
 <rect x="16" y="522" width="1068" height="100" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="572" r="15" fill="#130f0c"/><text x="46" y="577" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">4</text>
-<text x="72" y="577" fill="#130f0c" font-weight="600">Book</text>
+<text x="72" y="577" fill="#130f0c" font-weight="600">Ticket</text>
 <rect x="16" y="632" width="1068" height="56" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="660" r="15" fill="#130f0c"/><text x="46" y="665" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">5</text>
-<text x="72" y="665" fill="#130f0c" font-weight="600">Hang up</text>
+<text x="72" y="665" fill="#130f0c" font-weight="600">Escalate or end</text>
 <rect x="16" y="698" width="1068" height="56" rx="12" fill="#f3f5fb"/>
 <circle cx="46" cy="726" r="15" fill="#130f0c"/><text x="46" y="731" text-anchor="middle" fill="#fdfcfc" font-weight="700" font-size="15">6</text>
-<text x="72" y="731" fill="#130f0c" font-weight="600">Log</text>
+<text x="72" y="731" fill="#130f0c" font-weight="600">Record</text>
 <line x1="250" y1="76" x2="250" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
 <line x1="470" y1="76" x2="470" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
 <line x1="690" y1="76" x2="690" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
 <line x1="860" y1="76" x2="860" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
 <line x1="1005" y1="76" x2="1005" y2="764" stroke="#c9c6c4" stroke-width="1.5" stroke-dasharray="5 5"/>
-<rect x="190.0" y="24" width="120" height="46" rx="12" fill="#130f0c"/><text x="250" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Caller</text>
+<rect x="190.0" y="24" width="120" height="46" rx="12" fill="#130f0c"/><text x="250" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Tenant</text>
 <rect x="410.0" y="24" width="120" height="46" rx="12" fill="#130f0c"/><text x="470" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Sent</text>
 <rect x="605.0" y="24" width="170" height="46" rx="12" fill="#130f0c"/><text x="690" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Receptionist app</text>
 <rect x="795.0" y="24" width="130" height="46" rx="12" fill="#130f0c"/><text x="860" y="53" text-anchor="middle" fill="#fdfcfc" font-weight="600">Language model</text>
@@ -34,23 +34,23 @@
 <line x1="476" y1="185.68" x2="684" y2="185.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
 <text x="580.0" y="177.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">session.start with the caller ID</text>
 <line x1="684" y1="251.68" x2="476" y2="251.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
-<text x="580.0" y="243.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">agent.say with the greeting</text>
+<text x="580.0" y="243.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">agent.say greeting, says it is an AI</text>
 <line x1="256" y1="295.68" x2="464" y2="295.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
-<text x="360.0" y="287.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Says what they need</text>
+<text x="360.0" y="287.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Says what is wrong</text>
 <line x1="476" y1="339.68" x2="684" y2="339.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
 <text x="580.0" y="331.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">user.said with the transcript</text>
 <line x1="696" y1="405.68" x2="854" y2="405.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
-<text x="775.0" y="397.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Messages and tools</text>
+<text x="775.0" y="397.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Messages, rules and tools</text>
 <line x1="854" y1="449.68" x2="696" y2="449.68" stroke="#266df0" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
 <text x="775.0" y="441.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Text and tool calls</text>
 <line x1="696" y1="493.68" x2="999" y2="493.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
-<text x="847.5" y="485.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Rules checked, appointment saved</text>
+<text x="847.5" y="485.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Safety answers checked, ticket saved</text>
 <line x1="684" y1="559.68" x2="476" y2="559.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
 <text x="580.0" y="551.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">POST /v3/messages with an idempotency key</text>
 <line x1="464" y1="603.68" x2="256" y2="603.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
-<text x="360.0" y="595.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">The confirmation text arrives</text>
+<text x="360.0" y="595.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">The ticket text arrives</text>
 <line x1="684" y1="669.68" x2="476" y2="669.68" stroke="#266df0" stroke-width="2" marker-end="url(#a)"/>
-<text x="580.0" y="661.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">agent.say goodbye, then the hangup tool</text>
+<text x="580.0" y="661.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">Transfer to on-call, or goodbye and hangup</text>
 <line x1="476" y1="735.68" x2="684" y2="735.68" stroke="#266df0" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
 <text x="580.0" y="727.68" text-anchor="middle" fill="#130f0c" stroke="#f3f5fb" stroke-width="5" paint-order="stroke">call.* and message.* webhooks update the log</text>
 </svg>

@@ -31,6 +31,7 @@ from receptionist.sentclient import (
     NumberInfo,
     SendRequest,
     SmsMarket,
+    TemplateInfo,
     VoiceToken,
     WebhookInfo,
 )
@@ -43,11 +44,13 @@ WEBHOOK_SECRET = "whsec_" + base64.b64encode(WEBHOOK_KEY).decode()
 CALLER = "+14155550100"
 OTHER = "+14155550111"
 FRONT_DESK = "+14155550199"
+ON_CALL = "+14155550188"
 AGENT_ID = "agent_9f2ab000-0000-4000-8000-000000000001"
 START = datetime(2026, 12, 2, 15, 0, tzinfo=UTC)
 APPROVED = {
-    "sent_Appointment_Confirmation_1": "APPROVED",
-    "sent_Appointment_Reschedule_1": "APPROVED",
+    "work_order_confirmation": "APPROVED",
+    "work_order_update": "APPROVED",
+    "work_order_alert": "APPROVED",
 }
 
 
@@ -121,11 +124,13 @@ def _maybe(value: Any) -> Any:
 class FakeAdmin:
     """A Sent stand-in for the account, voice and webhook calls."""
 
-    account: str | Exception = "Maple Street Dental"
+    account: str | Exception = "Cedar Court Apartments"
     numbers: list[NumberInfo] | Exception = field(default_factory=list)
     agents: list[AgentInfo] | Exception = field(default_factory=list)
     hooks: list[WebhookInfo] | Exception = field(default_factory=list)
     markets: list[SmsMarket] | Exception = field(default_factory=list)
+    templates: list[TemplateInfo] = field(default_factory=list)
+    submit_error: Exception | None = None
     voices: list[str] = field(default_factory=lambda: ["emma", "joanna"])
     token: str | Exception = "voice-token-abc"
     agent_secret: str = "whsec_" + base64.b64encode(b"fake-agent-secret-0123456789abcd").decode()
@@ -152,9 +157,9 @@ class FakeAdmin:
             id=AGENT_ID,
             name=spec.name,
             session_type="text",
-            tools=["hangup", "transfer"] if spec.front_desk else ["hangup"],
-            transfer_targets=[spec.front_desk] if spec.front_desk else [],
-            fallback=spec.front_desk,
+            tools=["hangup", "transfer"] if spec.targets else ["hangup"],
+            transfer_targets=spec.targets,
+            fallback=spec.on_call or spec.front_desk,
             voice=spec.voice,
             language=spec.language,
             max_call_seconds=spec.max_call_seconds,
@@ -210,6 +215,16 @@ class FakeAdmin:
         self.calls.append(("create_template", definition["name"]))
         return "PENDING"
 
+    def find_templates(self, name: str) -> list[TemplateInfo]:
+        self.calls.append(("find_templates", name))
+        return [copy for copy in self.templates if copy.name == name]
+
+    def submit_template(self, template_id: str, definition: dict[str, Any]) -> str:
+        self.calls.append(("submit_template", template_id, definition["name"]))
+        if self.submit_error is not None:
+            raise self.submit_error
+        return "PENDING"
+
 
 def healthy_admin() -> FakeAdmin:
     return FakeAdmin(
@@ -217,16 +232,16 @@ def healthy_admin() -> FakeAdmin:
         agents=[
             AgentInfo(
                 id=AGENT_ID,
-                name="Maple Street Dental receptionist",
+                name="Cedar Court Apartments receptionist",
                 session_type="text",
                 tools=["hangup", "transfer"],
-                transfer_targets=[FRONT_DESK],
-                fallback=FRONT_DESK,
+                transfer_targets=[FRONT_DESK, ON_CALL],
+                fallback=ON_CALL,
             )
         ],
         hooks=[
             WebhookInfo(
-                "wh_1", "AI voice receptionist", "https://dental.example.com/webhooks/sent", ["call", "message"], True
+                "wh_1", "AI voice receptionist", "https://cedar.example.com/webhooks/sent", ["call", "message"], True
             )
         ],
         markets=[SmsMarket("US", "TEN_DLC", "ACTIVE", 1)],
@@ -353,16 +368,6 @@ class World:
         port = port or FakePort()
         return self.state.manager.build(CallContext(call_id=call_id, caller=caller), port), port
 
-    def booking(self, **fields: Any) -> dict[str, Any]:
-        arguments = {
-            "service": "Checkup and cleaning",
-            "date": "2026-12-03",
-            "time": "10:00",
-            "customer_name": "Emily Carter",
-        }
-        arguments.update(fields)
-        return arguments
-
 
 @dataclass
 class Env(World):
@@ -425,6 +430,8 @@ def make_settings(url: str, **overrides: Any) -> Settings:
         "sent_voice_agent_id": AGENT_ID,
         "llm_api_key": "llm-test-key",
         "front_desk_number": FRONT_DESK,
+        "on_call_number": ON_CALL,
+        "business_name": "Cedar Court Apartments",
         "silence_seconds": 30,
         "filler_seconds": 0,
         **overrides,
@@ -500,6 +507,7 @@ __all__ = [
     "AGENT_ID",
     "CALLER",
     "FRONT_DESK",
+    "ON_CALL",
     "OTHER",
     "PASSWORD",
     "START",

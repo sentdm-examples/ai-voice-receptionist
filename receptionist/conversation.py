@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from .clock import Clock
 from .llm import LLM, LLMError, Message, ToolCall, ToolResultItem
-from .tools import CallContext, ToolBox, ToolOutcome
+from .tools import CallContext, ToolBox, ToolOutcome, Transfer
 
 log = logging.getLogger("receptionist")
 
@@ -62,6 +62,7 @@ class Limits:
     filler_seconds: float = 0.0
     max_tool_rounds: int = 6
     front_desk: str | None = None
+    fallback_name: str = "the front desk"
     business_name: str = "the office"
 
 
@@ -156,7 +157,7 @@ class Conversation:
             await asyncio.sleep(0.01)
 
     async def finish(self, reason: str) -> None:
-        """The call is over. A booking that is already being written completes, anything else stops."""
+        """The call is over. A ticket that is already being written completes, anything else stops."""
         self.done = True
         self.stats.ended_by = self.stats.ended_by or reason
         worker = self._worker
@@ -337,13 +338,17 @@ class Conversation:
                 await self._say(f"Thank you for calling {self.limits.business_name}. Goodbye.")
             await self._hangup("agent_hung_up")
             return True
-        if action == "transfer" and await self._transfer():
-            return True
+        if action == "transfer":
+            request = next(outcome.transfer for _, outcome in outcomes if outcome.action == "transfer")
+            if await self._transfer(request):
+                return True
         for call, outcome in outcomes:
             text = outcome.text
             is_error = outcome.is_error
             if outcome.action == "transfer":
-                text, is_error = "The transfer did not connect. Apologise and carry on helping the caller.", True
+                failed = outcome.transfer.failed_text if outcome.transfer else ""
+                text = failed or "The transfer did not connect. Apologise and carry on helping the caller."
+                is_error = True
             elif outcome.action == "end" and action == "transfer":
                 text = "The call was not ended because a transfer was attempted."
             results.append(ToolResultItem(call.id, text, is_error))
@@ -356,14 +361,26 @@ class Conversation:
         status = "error" if outcome.is_error else "ok"
         return f"{call.name}({arguments}) {status}: {outcome.text}"[:400]
 
-    async def _transfer(self) -> bool:
-        number = self.limits.front_desk
+    async def _transfer(self, request: Transfer | None = None) -> bool:
+        """Puts the call through. Without a request that is the fallback number. A request names its own number and
+        may say a safety line and do work during the ring, such as sending a text. When the transfer does not
+        connect, or the caller leaves while it rings, the request's `on_failure` runs."""
+        number = request.number if request else self.limits.front_desk
         if not number:
             return False
-        await self._record("tool", "transfer to the front desk")
+        label = request.label if request else self.limits.fallback_name
         try:
-            connected = await self.port.transfer(number)
-        except CallEnded:
+            if request is not None and request.say:
+                await self._say(request.say)
+            await self._record("tool", f"transfer to {label}")
+            side = asyncio.ensure_future(request.during()) if request is not None and request.during else None
+            try:
+                connected = await self.port.transfer(number)
+            finally:
+                if side is not None:
+                    await self._finish_side(side)
+        except (CallEnded, asyncio.CancelledError):
+            await self._transfer_failed(request)
             self.done = True
             raise
         if connected:
@@ -371,15 +388,32 @@ class Conversation:
             self.ctx.outcome = "transferred"
             await self.recorder.outcome("transferred")
             self.done = True
+        else:
+            await self._transfer_failed(request)
         return connected
 
+    async def _finish_side(self, side: asyncio.Future[object]) -> None:
+        try:
+            await asyncio.shield(side)
+        except Exception:
+            log.exception("Work that ran next to the transfer of call %s failed.", self.ctx.call_id)
+
+    async def _transfer_failed(self, request: Transfer | None) -> None:
+        if request is None or request.on_failure is None:
+            return
+        try:
+            await request.on_failure()
+        except Exception:
+            log.exception("Could not record the failed transfer of call %s.", self.ctx.call_id)
+
     async def _leave(self, apology: str) -> None:
-        """Ends the call politely: hands it to the front desk when there is one, otherwise says goodbye."""
+        """Ends the call politely: hands it to the fallback number when there is one, otherwise says goodbye."""
         if self.limits.front_desk:
-            await self._say(f"{apology} Let me put you through to the front desk.")
+            name = self.limits.fallback_name
+            await self._say(f"{apology} Let me put you through to {name}.")
             if await self._transfer():
                 return
-            await self._say("I could not reach the front desk. Please call back in a few minutes. Goodbye.")
+            await self._say(f"I could not reach {name}. Please call back in a few minutes. Goodbye.")
         else:
             await self._say(f"{apology} Please call back in a few minutes. Goodbye.")
         await self._hangup("agent_hung_up")

@@ -188,10 +188,10 @@ async def test_the_app_and_the_agent_run_in_one_loop_and_stop_on_sigterm(tmp_pat
         await peer.ready()
         await peer.start_session()
         greeting = await peer.expect("agent.say")
-        assert "Maple Street Dental" in greeting["text"]
+        assert "Cedar Court Apartments" in greeting["text"]
         async with httpx.AsyncClient() as client:
             config = (await client.get(f"http://127.0.0.1:{port}/api/config")).json()
-        assert config["businessName"] == "Maple Street Dental"
+        assert config["businessName"] == "Cedar Court Apartments"
         os.kill(os.getpid(), signal.SIGTERM)
         assert await asyncio.wait_for(main, 20) == 0
         await asyncio.wait_for(peer.connection.wait_closed(), 5)

@@ -1,7 +1,7 @@
 [project]
 name = "ai-voice-receptionist"
 version = "1.0.0"
-description = "An AI phone receptionist that books appointments by voice and texts a confirmation, built on the Sent API"
+description = "An AI after hours maintenance line for property managers, built on the Sent API"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
@@ -46,6 +46,8 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S105", "S106", "S603", "S607", "S104"]
+"tests/test_maintenance_static.py" = ["E501"]  # the JavaScript that it runs in node sits in long strings
+"tests/test_message_static.py" = ["E501"]  # same reason: node scripts in long strings
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -15,7 +15,7 @@ from .calllog import call_event_from_document
 from .messages import apply_message_event, event_from_payload, replay_unapplied
 from .models import WebhookEvent, utcnow
 from .state import AppState, get_state
-from .verify import HeaderError, check_timestamp, read_headers, signature_matches
+from .verify import HeaderError, check_timestamp, matching_signature, read_headers
 
 log = logging.getLogger("receptionist")
 
@@ -53,7 +53,7 @@ def handle(state: AppState, headers: dict[str, str], raw: bytes) -> JSONResponse
         check_timestamp(delivery.timestamp, time.time())
     except HeaderError as error:
         return _error(error.status, error.code, error.message)
-    if not signature_matches(secret, delivery, raw):
+    if matching_signature(secret, delivery, raw) is None:
         return _error(401, "bad_signature", "The webhook signature is not valid.")
 
     try:
@@ -81,7 +81,7 @@ def handle(state: AppState, headers: dict[str, str], raw: bytes) -> JSONResponse
     try:
         with state.db.session() as session:
             stored = WebhookEvent(
-                id=delivery.event_id,
+                id=delivery.dedupe_key(raw),
                 event=str(document.get("event") or "")[:60],
                 ref=ref,
                 payload=raw.decode("utf-8", "replace"),
@@ -104,7 +104,7 @@ def handle(state: AppState, headers: dict[str, str], raw: bytes) -> JSONResponse
             session.commit()
             return _reply(result)
     except Exception:
-        log.exception("Could not process webhook event %s.", delivery.event_id)
+        log.exception("Could not process webhook event %s.", delivery.signed_id)
         return _error(500, "processing_failed", "The event could not be processed. Try again.")
 
 

@@ -16,12 +16,12 @@ from receptionist.sentclient import AgentInfo
 
 from .conftest import ScriptedLLM, say
 from .dialer import SIGNING_SECRET
-from .sentapi import AGENT_ID, FRONT_DESK, agent, healthy, ok, page
+from .sentapi import AGENT_ID, FRONT_DESK, ON_CALL, agent, healthy, ok, page
 from .standin import StandIn
 from .test_cli import checks
 
 KEY = "sent-cli-test-key"
-URL = "wss://clinic.example.com/voice/ws"
+URL = "wss://cedar.example.com/voice/ws"
 OTHER_SECRET = "whsec_" + "b3RoZXItc2VjcmV0LTAxMjM0NTY3ODk="
 
 
@@ -44,7 +44,9 @@ def config(server: StandIn, **overrides: Any) -> Settings:
         "sent_dm_api_key": KEY,
         "sent_base_url": server.url,
         "front_desk_number": FRONT_DESK,
+        "on_call_number": ON_CALL,
         "llm_api_key": "llm-cli-test-key",
+        "admin_password": "a long enough password",
         **overrides,
     }
     return Settings(_env_file=None, **values)
@@ -71,13 +73,13 @@ def test_agent_create_with_a_websocket_url_sends_it_and_saves_the_id_and_the_sec
     code, out, err = run(server, "agent", "create", "--websocket-url", URL, capsys=capsys)
     assert (code, err) == (0, "")
     assert server.sent("POST", "/v3/voice/agents")[0].body == {
-        "name": "Maple Street Dental receptionist",
+        "name": "Cedar Court Apartments receptionist",
         "session_type": "text",
         "speech": {"setting": "standard", "voice": "emma", "language": "en-US"},
         "tools": ["hangup", "transfer"],
         "limits": {"max_call_seconds": 270, "max_concurrent_calls": 5},
-        "transfer_targets": [{"kind": "number", "value": FRONT_DESK}],
-        "fallback": {"kind": "number", "value": FRONT_DESK},
+        "transfer_targets": [{"kind": "number", "value": FRONT_DESK}, {"kind": "number", "value": ON_CALL}],
+        "fallback": {"kind": "number", "value": ON_CALL},
         "websocket_url": URL,
     }
     assert SIGNING_SECRET not in out + err
@@ -141,10 +143,10 @@ def test_agent_create_without_a_url_still_makes_an_agent_that_dials_in_and_saves
 @pytest.mark.parametrize(
     "url",
     [
-        "ws://clinic.example.com/voice/ws",
-        "https://clinic.example.com/voice/ws",
-        "wss://clinic.example.com/voice/ws?secret=abc",
-        "wss://user:pass@clinic.example.com/voice/ws",
+        "ws://cedar.example.com/voice/ws",
+        "https://cedar.example.com/voice/ws",
+        "wss://cedar.example.com/voice/ws?secret=abc",
+        "wss://user:pass@cedar.example.com/voice/ws",
         "wss://localhost/voice/ws",
         "wss://127.0.0.1/voice/ws",
         "",
@@ -284,10 +286,11 @@ def test_agent_show_names_the_address_that_sent_dials(server: StandIn, capsys: p
 def serve_settings(**overrides: Any) -> dict[str, Any]:
     values: dict[str, Any] = {
         "voice_mode": "serve",
+        "admin_password": "a long enough password",
         "sent_voice_agent_id": AGENT_ID,
         "sent_voice_signing_secret": SIGNING_SECRET,
         "sent_dm_webhook_secret": "whsec_c2VjcmV0",
-        "public_base_url": "https://clinic.example.com",
+        "public_base_url": "https://cedar.example.com",
     }
     values.update(overrides)
     return values
@@ -303,7 +306,7 @@ def test_doctor_in_serve_mode_is_ready_when_the_agent_points_at_this_app(
     assert code == 0
     assert {value.split()[0] for value in results.values()} == {"OK"}
     assert results["Voice agent"].endswith("is a text agent that Sent dials.")
-    assert results["Voice endpoint"].endswith("Sent dials clinic.example.com, which is this app.")
+    assert results["Voice endpoint"].endswith("Sent dials cedar.example.com, which is this app.")
     assert SIGNING_SECRET not in out
     assert server.sent("POST", "/v3/voice/agents") == []
 
@@ -343,8 +346,8 @@ def test_doctor_in_serve_mode_warns_when_the_agent_dials_another_host(
     results = checks(out)
     assert code == 0
     assert results["Voice endpoint"].startswith("WARN The agent is dialled at old-project.vercel.app")
-    assert "clinic.example.com" in results["Voice endpoint"]
-    assert "agent update --websocket-url wss://clinic.example.com/voice/ws" in out
+    assert "cedar.example.com" in results["Voice endpoint"]
+    assert "agent update --websocket-url wss://cedar.example.com/voice/ws" in out
 
 
 def test_doctor_in_connect_mode_still_flags_an_agent_that_sent_dials_and_names_the_fix(
@@ -363,7 +366,7 @@ def test_doctor_in_connect_mode_still_flags_an_agent_that_sent_dials_and_names_t
 def info(**overrides: Any) -> AgentInfo:
     values: dict[str, Any] = {
         "id": AGENT_ID,
-        "name": "Maple Street Dental receptionist",
+        "name": "Cedar Court Apartments receptionist",
         "session_type": "text",
         "tools": ["hangup", "transfer"],
         "transfer_targets": [FRONT_DESK],
@@ -377,7 +380,7 @@ def settings_for(**overrides: Any) -> Settings:
     return Settings(_env_file=None, **{"front_desk_number": FRONT_DESK, **serve_settings(), **overrides})
 
 
-PRODUCTION = {"vercel_project_production_url": "clinic.example.com", "vercel_url": "x-1.vercel.app"}
+PRODUCTION = {"vercel_project_production_url": "cedar.example.com", "vercel_url": "x-1.vercel.app"}
 
 
 @pytest.mark.parametrize(
@@ -385,11 +388,11 @@ PRODUCTION = {"vercel_project_production_url": "clinic.example.com", "vercel_url
     [
         ({}, URL, OK, "which is this app"),
         ({"public_base_url": ""}, URL, OK, "Set PUBLIC_BASE_URL"),
-        ({"public_base_url": "", "vercel_url": "clinic.example.com"}, URL, OK, "which is this app"),
+        ({"public_base_url": "", "vercel_url": "cedar.example.com"}, URL, OK, "which is this app"),
         (
             {
                 "public_base_url": "",
-                "vercel_project_production_url": "clinic.example.com",
+                "vercel_project_production_url": "cedar.example.com",
                 "vercel_url": "x-1.vercel.app",
             },
             URL,
@@ -397,8 +400,8 @@ PRODUCTION = {"vercel_project_production_url": "clinic.example.com", "vercel_url
             "which is this app",
         ),
         ({}, "wss://other.example.com/voice/ws", WARN, "other.example.com"),
-        ({}, "wss://clinic.example.com/calls", WARN, "ends in /calls"),
-        ({}, "wss://clinic.example.com", WARN, "ends in /,"),
+        ({}, "wss://cedar.example.com/calls", WARN, "ends in /calls"),
+        ({}, "wss://cedar.example.com", WARN, "ends in /,"),
         ({"sent_voice_signing_secret": ""}, URL, FAIL, "SENT_VOICE_SIGNING_SECRET is not set"),
         ({}, None, SKIPPED, "no websocket_url"),
     ],

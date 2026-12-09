@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="t d">
-<title id="t">AI voice receptionist that books by phone</title><desc id="d">A live phone call with an AI receptionist shown as a sound wave. After the call, the visit is booked and a confirmation text is sent.</desc>
+<title id="t">AI voice receptionist for after hours maintenance</title><desc id="d">A live phone call with an AI maintenance line shown as a sound wave. After the safety questions, a work order is logged and the ticket number is texted.</desc>
 <defs>
 <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.7" fill="#dedcdc"/></pattern>
 <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fdfcfc" stop-opacity="1"/><stop offset="0.6" stop-color="#fdfcfc" stop-opacity="0.9"/><stop offset="1" stop-color="#fdfcfc" stop-opacity="0"/></linearGradient>
@@ -30,13 +30,13 @@ text { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; fil
 <path d="M186 86 V102" stroke="#dedcdc"/>
 <text x="200" y="99" class="tag mono">EXAMPLE</text>
 <text x="80" y="188" class="h">AI voice receptionist</text>
-<text x="80" y="250" class="h h2">that books by phone</text>
-<text x="80" y="302" class="sub">Answers the call, books the visit</text>
-<text x="80" y="332" class="sub">and texts a confirmation.</text>
+<text x="80" y="250" class="h h2">for after hours repairs</text>
+<text x="80" y="302" class="sub">Asks the safety questions, logs the work order</text>
+<text x="80" y="332" class="sub">and texts the ticket number.</text>
 <g transform="translate(-32 0)">
 <rect x="690" y="40" width="260" height="320" rx="32" fill="#130f0c"/>
-<text x="720" y="78" class="mono w" style="font-size:12px;letter-spacing:1.4px;fill:#9db9ff">AI RECEPTIONIST</text>
-<text x="720" y="102" class="w" style="font-size:18px;font-weight:600">Maple Street Dental</text>
+<text x="720" y="78" class="mono w" style="font-size:12px;letter-spacing:1.4px;fill:#9db9ff">AI MAINTENANCE LINE</text>
+<text x="720" y="102" class="w" style="font-size:18px;font-weight:600">Cedar Court Apartments</text>
 <circle cx="727" cy="127" r="5" fill="#3ddc84"/>
 <text x="740" y="132" class="w" style="font-size:15px;fill:#d8d6d6">Call in progress</text>
 <text x="920" y="132" text-anchor="end" class="mono w" style="font-size:15px">00:42</text>
@@ -66,7 +66,7 @@ text { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; fil
 <rect class="bar" x="916" y="238" width="6" height="10" rx="3"/>
 </g>
 
-<text x="820" y="308" text-anchor="middle" class="w" style="font-size:17px">“Thursday at 10:00 is free.”</text>
+<text x="820" y="308" text-anchor="middle" class="w" style="font-size:17px">“Any gas smell or smoke?”</text>
 
 <circle cx="768" cy="338" r="16" fill="#2b2622"/>
 <rect x="764" y="330" width="8" height="12" rx="4" fill="none" stroke="#d8d6d6" stroke-width="1.6"/>
@@ -83,15 +83,15 @@ text { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; fil
 <rect x="992" y="40" width="240" height="144" rx="18" fill="#fff" stroke="#266df0" stroke-width="1.6"/>
 <circle cx="1028" cy="82" r="16" fill="#e7f0ff"/>
 <path d="M1020 82 l6 6 l11 -12" fill="none" stroke="#266df0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="1054" y="80" style="font-size:19px;font-weight:600">Booked</text>
-<text x="1054" y="100" style="font-size:14px;fill:#4a4540">Checkup and cleaning</text>
+<text x="1054" y="80" style="font-size:19px;font-weight:600">Work order logged</text>
+<text x="1054" y="100" style="font-size:14px;fill:#4a4540">Sink leak, unit 4B</text>
 <path d="M1012 122 H1212" stroke="#ebe9e9"/>
-<text x="1012" y="152" class="mono" style="font-size:12.5px;fill:#6b6560">Thu 10:00 AM · Emily Carter</text>
+<text x="1012" y="152" class="mono" style="font-size:12.5px;fill:#6b6560">WO-1042 · Urgent · Unit 4B</text>
 
 <rect x="992" y="216" width="240" height="144" rx="18" fill="#fff" stroke="#dedcdc"/>
 <text x="1012" y="250" class="mono" style="font-size:12px;letter-spacing:1.2px;fill:#6b6560">TEXT MESSAGE SENT</text>
-<text x="1012" y="288" style="font-size:15px">Your cleaning is booked for</text>
-<text x="1012" y="310" style="font-size:15px">Thu 10:00 AM. See you then.</text>
+<text x="1012" y="288" style="font-size:15px">Request WO-1042 is logged.</text>
+<text x="1012" y="310" style="font-size:15px">The office will follow up.</text>
 <path d="M1012 326 H1212" stroke="#ebe9e9"/>
 <text x="1012" y="348" class="mono" style="font-size:12px;fill:#6b6560">to +1 415 555 0142</text>
 </g>

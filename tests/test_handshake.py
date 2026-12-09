@@ -70,14 +70,44 @@ def test_a_timestamp_that_is_not_an_integer_is_refused(stamp: str) -> None:
     assert check(headers) in {"missing_headers", "invalid_timestamp"}
 
 
-def test_an_event_id_can_be_used_once() -> None:
+def test_a_signed_handshake_can_be_used_once() -> None:
     guard = ReplayGuard()
     assert check(signed(), guard) is None
     assert check(signed(), guard) == "replayed"
-    assert check(signed(event_id="vs_2"), guard) is None
+    assert check(handshake_headers(timestamp=int(NOW) + 1), guard) is None
 
 
-def test_a_handshake_that_fails_does_not_use_up_its_event_id() -> None:
+def test_real_calls_in_the_same_second_share_a_signature_and_all_get_in() -> None:
+    guard = ReplayGuard()
+    headers = signed()
+    assert [check(headers, guard, burst=3) for _ in range(4)] == [None, None, None, "replayed"]
+
+
+def test_the_burst_window_closes_after_a_moment() -> None:
+    clock = [0.0]
+    guard = ReplayGuard(clock=lambda: clock[0])
+    assert guard.claim("k", burst=3)
+    assert guard.claim("k", burst=3)
+    clock[0] = 5.0
+    assert not guard.claim("k", burst=3)
+
+
+def test_a_replay_with_another_or_no_event_id_header_is_refused() -> None:
+    guard = ReplayGuard()
+    assert check(signed(event_id="vs_1"), guard) is None
+    assert check(signed(event_id="vs_2"), guard) == "replayed"
+    assert check({k: v for k, v in signed().items() if k != "X-Webhook-Event-ID"}, guard) == "replayed"
+
+
+def test_a_replay_with_an_extra_entry_in_the_signature_header_is_refused() -> None:
+    guard = ReplayGuard()
+    assert check(signed(), guard) is None
+    padded = signed()
+    padded["X-Webhook-Signature"] = "v1,AAAA " + padded["X-Webhook-Signature"]
+    assert check(padded, guard) == "replayed"
+
+
+def test_a_handshake_that_fails_does_not_use_up_its_signature() -> None:
     guard = ReplayGuard()
     assert check(signed(key=b"another-signing-key-0123456789ab"), guard) == "bad_signature"
     assert check(signed(agent_id="agent_other"), guard) == "wrong_agent"
@@ -88,13 +118,15 @@ def test_a_handshake_signed_for_another_agent_is_refused() -> None:
     assert check(signed(agent_id="agent_00000000-0000-4000-8000-000000000002")) == "wrong_agent"
 
 
-@pytest.mark.parametrize(
-    "missing", ["X-Webhook-ID", "X-Webhook-Event-ID", "X-Webhook-Timestamp", "X-Webhook-Signature"]
-)
-def test_every_header_is_required(missing: str) -> None:
+@pytest.mark.parametrize("missing", ["X-Webhook-ID", "X-Webhook-Timestamp", "X-Webhook-Signature"])
+def test_every_signed_header_is_required(missing: str) -> None:
     headers = signed()
     del headers[missing]
     assert check(headers) == "missing_headers"
+
+
+def test_the_unsigned_event_id_header_is_not_needed() -> None:
+    assert check({k: v for k, v in signed().items() if k != "X-Webhook-Event-ID"}) is None
 
 
 def test_the_webhook_header_family_of_a_post_is_not_a_handshake() -> None:
@@ -130,7 +162,7 @@ def test_the_default_guard_uses_the_wall_clock_window() -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "wss://clinic.vercel.app/voice/ws",
+        "wss://harbor.vercel.app/voice/ws",
         "wss://calls.example.com:8443/voice/ws",
         "wss://calls.example.com",
         "  wss://calls.example.com/voice/ws  ",

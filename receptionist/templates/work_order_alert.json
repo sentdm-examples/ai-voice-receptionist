@@ -1,0 +1,80 @@
+{
+  "name": "work_order_alert",
+  "category": "UTILITY",
+  "language": "en_US",
+  "submit_for_review": true,
+  "definition": {
+    "body": {
+      "multiChannel": {
+        "type": "text",
+        "template": "Maintenance alert for {{0:variable}}: request {{1:variable}}, unit {{2:variable}}, {{3:variable}}. Tenant {{4:variable}}, caller ID {{5:variable}}. Problem: {{6:variable}}. The request is marked urgent.",
+        "variables": [
+          {
+            "id": 0,
+            "name": "business_name",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "Cedar Court Apartments"
+            }
+          },
+          {
+            "id": 1,
+            "name": "ticket_number",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "WO-1042"
+            }
+          },
+          {
+            "id": 2,
+            "name": "unit",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "4B"
+            }
+          },
+          {
+            "id": 3,
+            "name": "category",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "No heat"
+            }
+          },
+          {
+            "id": 4,
+            "name": "tenant_name",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "Maria"
+            }
+          },
+          {
+            "id": 5,
+            "name": "caller_id",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "+14155550142"
+            }
+          },
+          {
+            "id": 6,
+            "name": "description",
+            "type": "variable",
+            "props": {
+              "variableType": "text",
+              "sample": "No heat since last night"
+            }
+          }
+        ]
+      }
+    },
+    "definitionVersion": "1.0"
+  }
+}

@@ -65,7 +65,7 @@ def test_times_use_the_business_time_zone_once_it_is_set() -> None:
 def test_call_status_and_outcome_tones() -> None:
     expression = (
         "[f.callStatusTone('completed'), f.callStatusTone('failed'), f.callStatusTone('in_progress'),"
-        " f.outcomeTone('booked'), f.outcomeTone('transferred'), f.outcomeTone('cancelled'), f.outcomeTone(null)]"
+        " f.outcomeTone('reported'), f.outcomeTone('transferred'), f.outcomeTone('cancelled'), f.outcomeTone(null)]"
     )
     assert run_format(expression) == ["good", "bad", "info", "good", "info", "", ""]
 
@@ -88,22 +88,9 @@ def test_call_filters() -> None:
     expression = (
         "[f.callNeedsAttention({status:'failed',endReason:null}),"
         " f.callNeedsAttention({status:'completed',endReason:'session_lost'}),"
-        " f.callNeedsAttention({status:'completed',endReason:'caller_hung_up'}),"
-        " f.callIsBooking({outcome:'rescheduled'}), f.callIsBooking({outcome:'transferred'}),"
-        " f.callIsBooking({outcome:null})]"
+        " f.callNeedsAttention({status:'completed',endReason:'caller_hung_up'})]"
     )
-    assert run_format(expression) == [True, True, False, True, False, False]
-
-
-def test_resend_rules() -> None:
-    expression = (
-        "[f.canResend({upcoming:true,smsStatus:'failed'}), f.canResend({upcoming:true,smsStatus:'pending'}),"
-        " f.canResend({upcoming:true,smsStatus:'delivered'}), f.canResend({upcoming:false,smsStatus:'failed'}),"
-        " f.appointmentNeedsAttention({upcoming:true,smsStatus:'blocked'}),"
-        " f.appointmentNeedsAttention({upcoming:false,smsStatus:'blocked'}),"
-        " f.appointmentNeedsAttention({upcoming:true,smsStatus:'cancelled'})]"
-    )
-    assert run_format(expression) == [True, True, False, False, True, False, False]
+    assert run_format(expression) == [True, True, False]
 
 
 def test_html_references_existing_static_assets() -> None:
@@ -150,3 +137,14 @@ def test_no_external_urls() -> None:
         for match in url.finditer(path.read_text()):
             allowed = match.group(0) == "http://www.w3.org/2000/svg"
             assert allowed, f"{path.name}: {match.group(0)}"
+
+
+def test_no_script_or_page_mentions_the_removed_product() -> None:
+    banned = re.compile(r"appointment|dental|reschedul|booking", re.IGNORECASE)
+    for path in [*JS_FILES, *HTML_FILES]:
+        assert banned.search(path.read_text()) is None, path.name
+
+
+def test_the_removed_scripts_are_gone() -> None:
+    for name in ("appointments.js", "appointment-details.js", "maintenance.js"):
+        assert not (STATIC / "js" / name).exists(), name

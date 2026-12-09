@@ -11,9 +11,10 @@ import sys
 from collections.abc import Sequence
 from importlib import resources
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
-from .config import ConfigError, Settings, load_settings
+from .config import TEMPLATE_FILES, ConfigError, Settings, load_settings
 from .conversation import CallEnded, SpeechPort
 from .errors import explain_exception
 from .handshake import VOICE_PATH, validate_websocket_url
@@ -21,7 +22,7 @@ from .llm import LLM
 from .phone import is_e164, mask_phone, normalize_phone
 from .providers import create_llm
 from .readiness import FAIL, OK, SKIPPED, Check, overall, run_checks
-from .sentclient import AgentInfo, AgentSpec, SendRequest, SentAdmin, SentClient, SmsGateway
+from .sentclient import AgentInfo, AgentSpec, SendRequest, SentAdmin, SentClient, SmsGateway, TemplateInfo
 
 ENV_FILE = Path(".env")
 WEBHOOK_NAME = "AI voice receptionist"
@@ -75,6 +76,7 @@ def agent_spec(
         front_desk=settings.front_desk_number or None,
         websocket_url=websocket_url,
         dial_in=dial_in,
+        on_call=settings.on_call_number or None,
     )
 
 
@@ -254,28 +256,60 @@ def webhook_command(settings: Settings, admin: SentAdmin, action: str, address: 
 
 
 def templates_command(settings: Settings, admin: SentAdmin, gateway: SmsGateway) -> int:
+    refused = False
     statuses = dict(gateway.template_statuses())
     folder = resources.files("receptionist").joinpath("templates")
     for entry in sorted(folder.iterdir(), key=lambda item: item.name):
-        if not entry.name.endswith(".json"):
+        if not entry.name.endswith(".json") or entry.name.removesuffix(".json") not in TEMPLATE_FILES:
             continue
         definition = json.loads(entry.read_text(encoding="utf-8"))
         name = definition["name"]
         if name in statuses:
-            _say(f"{name}: already exists, skipped")
+            if statuses[name] != "DRAFT":
+                _say(f"{name}: already exists, skipped")
+                continue
+            line, status = resubmit_draft(admin, definition)
+            _say(line)
+            if status is None:
+                refused = True
+            else:
+                statuses[name] = status
             continue
         created_status = admin.create_template(definition)
         statuses[name] = created_status
         _say(f"{name}: created, status {created_status}")
     missing = False
-    for label, candidates in (
-        ("Confirmation", settings.confirmation_candidates()),
-        ("Reschedule", settings.reschedule_candidates()),
-    ):
+    wanted = (
+        ("Ticket confirmation", settings.work_order_candidates()),
+        ("Status update", settings.work_order_update_candidates()),
+        ("On-call alert", settings.work_order_alert_candidates()),
+    )
+    for label, candidates in wanted:
         approved = next((name for name in candidates if statuses.get(name) == "APPROVED"), None)
         _say(f"{label}: {approved or 'none approved yet'}")
         missing = missing or approved is None
-    return 1 if missing else 0
+    return 1 if missing or refused else 0
+
+
+def newest_draft(copies: Sequence[TemplateInfo]) -> TemplateInfo | None:
+    drafts = [copy for copy in copies if copy.status == "DRAFT"]
+    return max(drafts, key=lambda copy: copy.created_at) if drafts else None
+
+
+def resubmit_draft(admin: SentAdmin, definition: dict[str, Any]) -> tuple[str, str | None]:
+    """Submit an existing draft again. Returns the line to print and the new status, or None when Sent refused."""
+    name = definition["name"]
+    try:
+        copies = admin.find_templates(name)
+        draft = newest_draft(copies)
+        if draft is None:
+            return f"{name}: already exists, skipped", "DRAFT"
+        status = admin.submit_template(draft.id, definition)
+    except Exception as exc:
+        return f"{name}: {explain_exception(exc).text()}", None
+    if len(copies) > 1:
+        return f"{name}: {len(copies)} copies exist, newest draft submitted for review, status {status}", status
+    return f"{name}: was a draft, submitted for review, status {status}", status
 
 
 def format_checks(checks: Sequence[Check]) -> list[str]:
@@ -301,8 +335,9 @@ async def doctor_command(settings: Settings, admin: SentAdmin, gateway: SmsGatew
 class ConsolePort(SpeechPort):
     """The chat command's stand-in for a phone call: speech is printed, a transfer or a hangup ends the chat."""
 
-    def __init__(self) -> None:
+    def __init__(self, names: dict[str, str] | None = None) -> None:
         self.ended = False
+        self.names = names or {}
 
     async def say(self, text: str) -> None:
         _say(f"Receptionist: {text}")
@@ -311,7 +346,7 @@ class ConsolePort(SpeechPort):
         return None
 
     async def transfer(self, number: str) -> bool:
-        _say(f"[The call would be transferred to the front desk, {mask_phone(number)}.]")
+        _say(f"[The call would be transferred to {self.names.get(number, 'the front desk')}, {mask_phone(number)}.]")
         self.ended = True
         return True
 
@@ -321,7 +356,7 @@ class ConsolePort(SpeechPort):
 
 
 class ConsoleSms:
-    """Prints the text that a booking would send. Nothing leaves this machine."""
+    """Prints the text that a ticket would send. Nothing leaves this machine."""
 
     def __init__(self) -> None:
         self.count = 0
@@ -343,7 +378,8 @@ async def chat_command(settings: Settings, caller: str | None) -> int:
         return _fail("LLM_API_KEY is not set. Chat uses your real language model, so it needs a key.")
     scratch = settings.model_copy(update={"database_url": "sqlite:///:memory:", "sent_voice_agent_id": ""})
     state = build_state(scratch, gateway=ConsoleSms(), admin=None, llm=create_llm(scratch))
-    port = ConsolePort()
+    names = {settings.on_call_number: "the on-call team"} if settings.on_call_number else None
+    port = ConsolePort(names)
     ctx = CallContext(call_id="chat", caller=caller)
     await asyncio.to_thread(state.call_log.session_started, "chat", "chat", caller, None, state.clock.now())
     conversation = state.manager.build(ctx, port)

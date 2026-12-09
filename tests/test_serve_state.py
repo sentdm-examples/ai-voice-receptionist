@@ -106,21 +106,21 @@ def test_the_assistant_starts_to_end_a_call_before_the_limit_of_the_agent(make_w
 
 
 def test_the_agent_body_carries_the_websocket_url_only_when_there_is_one() -> None:
-    spec = AgentSpec("Clinic", "emma", "en-US", 270, 5, "+14155550199")
+    spec = AgentSpec("Line", "emma", "en-US", 270, 5, "+14155550199")
     assert "websocket_url" not in agent_body(spec)
-    with_url = AgentSpec("Clinic", "emma", "en-US", 270, 5, None, "wss://clinic.example.com/voice/ws")
-    assert agent_body(with_url)["websocket_url"] == "wss://clinic.example.com/voice/ws"
+    with_url = AgentSpec("Line", "emma", "en-US", 270, 5, None, "wss://cedar.example.com/voice/ws")
+    assert agent_body(with_url)["websocket_url"] == "wss://cedar.example.com/voice/ws"
 
 
 def test_the_signing_secret_is_read_from_a_create_answer_and_kept_out_of_the_repr() -> None:
     standin = StandIn().start()
     try:
-        body = agent(websocket_url="wss://clinic.example.com/voice/ws", signing_secret=SIGNING_SECRET)
+        body = agent(websocket_url="wss://cedar.example.com/voice/ws", signing_secret=SIGNING_SECRET)
         standin.on("POST", "/v3/voice/agents", ok(body, 201))
-        standin.on("GET", f"/v3/voice/agents/{AGENT_ID}", ok(agent(websocket_url="wss://clinic.example.com/voice/ws")))
+        standin.on("GET", f"/v3/voice/agents/{AGENT_ID}", ok(agent(websocket_url="wss://cedar.example.com/voice/ws")))
         client = SentClient("key", base_url=standin.url)
         created = client.create_agent(
-            AgentSpec("Clinic", "emma", "en-US", 270, 5, None, "wss://clinic.example.com/voice/ws")
+            AgentSpec("Line", "emma", "en-US", 270, 5, None, "wss://cedar.example.com/voice/ws")
         )
         assert created.signing_secret == SIGNING_SECRET
         assert SIGNING_SECRET not in repr(created)
@@ -134,7 +134,7 @@ def test_an_update_that_dials_in_again_sends_an_explicit_null() -> None:
     try:
         standin.on("PATCH", f"/v3/voice/agents/{AGENT_ID}", ok(agent()))
         client = SentClient("key", base_url=standin.url)
-        client.update_agent(AGENT_ID, AgentSpec("Clinic", "emma", "en-US", 600, 5, None, None, True))
+        client.update_agent(AGENT_ID, AgentSpec("Line", "emma", "en-US", 600, 5, None, None, True))
         sent = standin.sent("PATCH", f"/v3/voice/agents/{AGENT_ID}")[0].body
         assert "websocket_url" in sent
         assert sent["websocket_url"] is None

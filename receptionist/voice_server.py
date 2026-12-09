@@ -1,8 +1,7 @@
 """`/voice/ws`: the route that Sent dials for each call when the agent has a `websocket_url`.
 
-Sent opens one WebSocket per call, signs the handshake, and sends `connection.ready`, `session.start`, the caller's
-words and `session.end`. The frames are the ones the SDK speaks when this app connects out, so the session, the
-speech port, the call manager and everything below them are the same code in both ways of connecting.
+The frames are the ones the SDK speaks when this app connects out, so the session, speech port and call manager
+are the same code in both modes.
 """
 
 from __future__ import annotations
@@ -242,6 +241,7 @@ async def voice_socket(websocket: WebSocket) -> None:
         secret=settings.sent_voice_signing_secret,
         agent_id=settings.sent_voice_agent_id,
         guard=state.handshakes,
+        burst=settings.max_concurrent_calls,
     )
     if refusal is not None:
         await refuse(websocket, refusal)

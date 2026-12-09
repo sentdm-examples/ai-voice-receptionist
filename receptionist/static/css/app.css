@@ -174,7 +174,7 @@ h2 { font-size: 17px; font-weight: 500; letter-spacing: -0.015em; }
 .nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
 
 /* Dashboard */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .stat { display: grid; gap: 6px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .stat span { font-size: 34px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
 .stat small { color: var(--muted); font: 500 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
@@ -264,10 +264,17 @@ dialog::backdrop { background: #130f0c40; backdrop-filter: blur(3px); }
 .dialog-section { margin-top: 22px; }
 .dialog-section > h3 { font-size: 15px; font-weight: 500; }
 .link-btn { padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
-.appt-card { display: grid; gap: 10px; margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.ticket-card { display: grid; gap: 10px; margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .mono-cell { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
 
 .rise { animation: rise 0.7s var(--ease) both; animation-delay: calc(var(--d, 0) * 80ms); }
+.d-2 { --d: 2; }
+.d-3 { --d: 3; }
+.d-4 { --d: 4; }
+.mt-10 { margin-top: 10px; }
+.mt-14 { margin-top: 14px; }
+.mb-18 { margin-bottom: 18px; }
+.full-height { min-height: calc(100vh - 59px); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(0.7em); } to { opacity: 1; transform: none; } }
 @keyframes pop { from { opacity: 0; transform: translate(var(--tx, 0), 8px) scale(0.98); } to { opacity: 1; transform: translate(var(--tx, 0), 0) scale(1); } }
@@ -299,3 +306,9 @@ dialog::backdrop { background: #130f0c40; backdrop-filter: blur(3px); }
   .top-actions { flex-wrap: wrap; gap: 8px; }
   .dialog-head, .dialog-body { padding-left: 16px; padding-right: 16px; }
 }
+
+/* Work orders */
+.wo-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 24px; }
+.wo-form label { display: grid; gap: 6px; color: var(--muted); font: 500 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.wo-text { margin: 8px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wo-safety { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 22px; }

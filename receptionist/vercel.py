@@ -1,8 +1,7 @@
 """The app as Vercel runs it: serve mode, where Sent dials `/voice/ws` for each call.
 
-Vercel loads `app` from the root `app.py`, which calls `build_app()`. When the settings are wrong, the app still
-starts and answers every request with a message that names what to fix, because a function that fails to import
-only shows a bare 500.
+Vercel loads `app` from the root `app.py`, which calls `build_app()`. On bad settings the app still starts and
+answers every request with a message naming what to fix, because a function that fails to import shows a bare 500.
 """
 
 from __future__ import annotations

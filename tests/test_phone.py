@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from receptionist.phone import is_e164, last_four, mask_phone, normalize_phone, speak_digits
+from receptionist.phone import is_e164, last_four, mask_phone, normalize_phone
 
 
 @pytest.mark.parametrize(
@@ -57,11 +57,3 @@ def test_mask_phone_hides_all_but_the_last_four_digits(number: str | None, maske
 def test_last_four_returns_the_end_of_the_number() -> None:
     assert last_four("+14155550100") == "0100"
     assert last_four(None) == ""
-
-
-def test_speak_digits_reads_a_us_number_in_groups() -> None:
-    assert speak_digits("+14155550100") == "plus 1, 4 1 5, 5 5 5, 0 1 0 0"
-
-
-def test_speak_digits_groups_other_numbers_by_three() -> None:
-    assert speak_digits("+442079460958") == "plus 4 4 2, 0 7 9, 4 6 0, 9 5 8"

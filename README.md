@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="AI voice receptionist: a Sent voice agent that answers calls, books the visit and texts a confirmation" width="100%">
+  <img src="docs/banner.svg" alt="AI voice receptionist: an after hours maintenance line that triages tenant calls, logs a work order and texts the ticket number" width="100%">
 </p>
 
 # AI voice receptionist
 
-This repository is a phone receptionist for a small business. It answers calls to a Sent number, finds out what the caller wants, offers real free times, books one, confirms the details aloud, hangs up politely and texts the caller a confirmation through the Sent API. Sent does the speech to text and text to speech. A language model that you choose drives the conversation, and the app enforces every business rule in code.
+An after hours maintenance line for property managers. A tenant calls a Sent number. The assistant says it is an AI, asks four safety questions, logs a work order with an urgency and texts the ticket number through the Sent API. An emergency is put through to the on-call number. Sent does speech to text and text to speech, a language model of your choice drives the conversation, and the app enforces the safety and triage rules in code, so a prompt change cannot remove them.
 
-It runs in two ways that share the same code. Always on, on Render or in Docker, the app connects out to Sent. Serverless, on Vercel, Sent connects in to the app for each call.
+The same code runs in two modes. Always on (Render, Docker): the app connects out to Sent. Serverless (Vercel): Sent connects in to the app for each call.
 
 <p>
   <a href="https://github.com/sentdm-examples/ai-voice-receptionist/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sentdm-examples/ai-voice-receptionist/actions/workflows/ci.yml/badge.svg"></a>
@@ -17,80 +17,67 @@ It runs in two ways that share the same code. Always on, on Render or in Docker,
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-green.svg">
 </p>
 
-**Key Sent integration files**
+Key Sent integration files:
 
-- [`receptionist/voice.py`](receptionist/voice.py) connects to Sent with the Voice Agents SDK and maps each call event to the conversation.
-- [`receptionist/voice_server.py`](receptionist/voice_server.py) serves `/voice/ws` for the agent that Sent dials, and [`receptionist/handshake.py`](receptionist/handshake.py) verifies the signed handshake.
-- [`receptionist/sentclient.py`](receptionist/sentclient.py) is the only module that imports the Sent SDK: texts, voice agents, numbers, webhooks and templates.
-- [`receptionist/webhooks.py`](receptionist/webhooks.py) and [`receptionist/verify.py`](receptionist/verify.py) verify `call.*` and message events and apply them once.
-- [`receptionist/webcall.py`](receptionist/webcall.py) picks the number for a browser call and mints the voice token through `sentclient.py`.
-- [`receptionist/cli.py`](receptionist/cli.py) creates the voice agent, binds a number, registers the webhook and runs `doctor`.
+- [`receptionist/voice.py`](receptionist/voice.py) connects with the Voice Agents SDK and maps call events to the conversation.
+- [`receptionist/voice_server.py`](receptionist/voice_server.py) serves `/voice/ws`; [`receptionist/handshake.py`](receptionist/handshake.py) verifies the signed handshake.
+- [`receptionist/sentclient.py`](receptionist/sentclient.py) is the only module that imports the Sent SDK.
+- [`receptionist/webhooks.py`](receptionist/webhooks.py) and [`receptionist/verify.py`](receptionist/verify.py) verify and apply `call.*` and message events once.
+- [`receptionist/webcall.py`](receptionist/webcall.py) and [`receptionist/cli.py`](receptionist/cli.py) cover the browser call token and the setup commands (agent, number, webhook, templates, `doctor`).
 
-## The problem
+**Contents:** [Demo](#demo) · [How it works](#how-it-works) · [Choose where to run it](#choose-where-to-run-it) · [Tenant rules](#tenant-rules) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [Configuration](#configuration) · [API](#api) · [Project layout](#project-layout) · [Deploy](#deploy) · [Testing](#testing) · [FAQ](#faq)
 
-A small office misses calls while the staff are with a patient or a customer. A voicemail box loses most of those callers, and a generic phone bot cannot see the calendar, so it either refuses to book or invents a time. The next problem is trust: a language model that is allowed to decide opening hours or to read other people's bookings will, sooner or later, be talked into it by a caller.
-
-## What this repo solves
-
-| Problem | How the repo handles it |
-| --- | --- |
-| Callers reach voicemail | The assistant answers every call on a Sent voice number, up to a limit you set. |
-| The bot invents availability | `find_slots` reads the real calendar, and the prompt forbids naming a time that the tool did not return. |
-| Double bookings | A database primary key on every five minutes of an active appointment makes an overlap impossible, on SQLite and on Postgres. |
-| Rules left to the model | Hours, closed days, minimum notice, booking horizon, one appointment per number, phone validation and text idempotency are checked in code. |
-| Prompt injection by voice | A caller can only act on appointments of their own caller ID, and no tool accepts a phone number or an appointment id. |
-| The model is slow or down | The assistant apologises once and transfers to the front desk, or hangs up politely when there is none. |
-| The text fails after the booking | The booking stays, the caller is told that the text did not go through, and the admin page offers a resend. |
-| Not knowing if the setup works | `doctor` and the readiness card test the key, the numbers, the agent, the binding, the webhook, the model and the text template against the real account. |
-
-**Contents:** [Demo](#demo) · [How it works](#how-it-works) · [Choose where to run it](#choose-where-to-run-it) · [Features](#features) · [Stack](#stack) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [Behaviour](#behaviour) · [Key integration points](#key-integration-points) · [Failure behavior](#failure-behavior) · [Security design](#security-design) · [Configuration](#configuration) · [API](#api) · [Project layout](#project-layout) · [Deploying](#deploying) · [Deploy on Vercel](#deploy-on-vercel) · [Requirements](#requirements) · [What was tested](#what-was-tested) · [FAQ](#faq)
+Other docs: [features and failure behavior](docs/features.md), [going live](docs/going-live.md), [security](docs/security.md), [contributing](CONTRIBUTING.md).
 
 ## Demo
 
 <p align="center">
-  <img src="docs/demo.gif" alt="A scroll through the admin page with its stats, readiness card, call list and appointments, then an open call transcript and an appointment whose confirmation text failed" width="800">
+  <img src="docs/demo.gif" alt="A scroll through the admin page with its stats, readiness card, call list and work orders, then a ticket and a call transcript" width="800">
 </p>
 
-The recording scrolls through the admin page of a dental office: the counts, the readiness card, a call with its transcript and an appointment whose confirmation text failed. The calls come from [`scripts/seed_demo.py`](scripts/seed_demo.py), so you can open the same page on your own machine.
+The recording scrolls through the admin page of the deployed app after a real emergency call on 2026-12-09: the dashboard, the ticket and the call transcript. There is no audio of the call.
 
-To try a conversation without a phone, run `python -m receptionist.cli chat`. It uses your model key and makes no connection to Sent.
+`python -m receptionist.cli chat` plays a pretend call with your model key. It does not connect to Sent and sends no texts.
 
 ```text
 $ python -m receptionist.cli chat
-Receptionist: Thank you for calling Maple Street Dental. This is the virtual receptionist. How can I help you today?
-You: I need a cleaning this week
-Receptionist: (the model answers here)
+Receptionist: Thank you for calling Cedar Court Apartments. This is the AI maintenance assistant. What is wrong?
+You: The kitchen sink is leaking
+Receptionist: (the model answers here, starting with the safety questions)
 ```
 
 ## How it works
 
-The app speaks the Sent voice protocol in one of two ways. Always on, it holds one WebSocket open to Sent. Serverless, Sent opens one WebSocket to the app for each call. Either way Sent answers each call on a bound number, turns speech into text and sends it to the app. The app asks a language model what to say, runs the booking tools and sends the text back for Sent to speak.
+In always on mode the app holds one WebSocket open to Sent. In serverless mode Sent opens one WebSocket to the app for each call. Either way Sent answers on a bound number, sends the caller's speech as text, and speaks the text the app sends back.
 
 ![Sequence of one call](docs/flow.svg)
 
-1. **Call:** A caller dials a bound number. Sent sends `session.start` to the app. In always on mode it arrives on the WebSocket that the app holds open. In serverless mode Sent first opens a WebSocket to `/voice/ws` and signs the handshake with the agent's signing secret. Sent closes it after `session.end`.
-2. **Greet:** The app says the greeting. Each `user.said` frame becomes a turn for the language model.
-3. **Decide:** The model answers with text and tool calls. The app runs the tools, which enforce the rules, and returns plain text results.
-4. **Book:** A booking writes the appointment and its units in one transaction. Then the app sends the confirmation text with an idempotency key built from the appointment id.
-5. **Hang up:** The model says goodbye and calls `end_call`. The `hangup` tool runs after the goodbye has played.
-6. **Log:** Sent posts `call.*` and message events to the webhook. They update the call log and the text status.
+1. A tenant dials a bound number and Sent sends `session.start`. In serverless mode Sent first opens a WebSocket to `/voice/ws` and signs the handshake with the agent's signing secret. Sent closes it after `session.end`.
+2. The app says the greeting, which names the property company and says the caller is talking to an AI. The assistant asks the four safety questions one at a time. Each `user.said` frame becomes a model turn.
+3. The model answers with text and tool calls. The app runs the tools, which enforce the rules, and returns plain text results.
+4. `report_issue` writes the work order in one transaction, applies the triage rules and the duplicate window, and sends the ticket text with an idempotency key built from the ticket number and revision.
+5. A yes to a safety question, or a rule with the action `transfer`, puts the call through to the on-call number. The action `alert` texts the on-call number and leaves the call alone.
+6. The model says goodbye and calls `end_call`. The `hangup` tool runs after the goodbye has played.
+7. Sent posts `call.*` and message events to the webhook, which update the call log and the text status.
 
 | Part | File |
 | --- | --- |
 | Sent connection, one task per call | `receptionist/voice.py` (always on), `receptionist/voice_server.py` (serverless), `receptionist/calls.py` |
 | Conversation engine | `receptionist/conversation.py` |
-| Tools and their rules | `receptionist/tools.py`, `receptionist/appointments.py`, `receptionist/schedule.py` |
+| Tools and their rules | `receptionist/tools.py`, `receptionist/workorders.py`, `receptionist/office_messages.py`, `receptionist/schedule.py` |
 | Language model clients | `receptionist/llm.py`, `receptionist/providers.py` |
-| System prompt written for speech | `receptionist/prompt.txt` |
-| Text confirmation | `receptionist/sms.py`, `receptionist/sentclient.py` |
+| System prompt | `receptionist/prompt.txt`, `receptionist/prompt.py` |
+| Ticket texts | `receptionist/sms.py`, `receptionist/sentclient.py`, `receptionist/templates/` |
 | Webhooks and call log | `receptionist/webhooks.py`, `receptionist/calllog.py`, `receptionist/messages.py` |
 | Admin page and API | `receptionist/api.py`, `receptionist/static/` |
 | Readiness checks | `receptionist/readiness.py` |
-| Call from your browser | `receptionist/webcall.py`, `receptionist/static/js/webcall.js`, `receptionist/static/vendor/sent-voice-client/` |
+| Browser call | `receptionist/webcall.py`, `receptionist/static/js/webcall.js`, `receptionist/static/vendor/sent-voice-client/` |
+
+Stack: Python 3.12 with one asyncio loop, FastAPI and uvicorn, static HTML with plain JavaScript modules, `sentdm-voice-agents==0.2.0` (text session, voice `emma`, language `en-US`), `sentdm==0.57.0`, SQLAlchemy 2 on SQLite or Postgres, and `httpx` clients for the Anthropic Messages API and any OpenAI compatible endpoint.
 
 ## Choose where to run it
 
-The conversation engine, the tools, the admin page and the webhook are the same in both modes. Only the way a call reaches the app differs, and `VOICE_MODE` selects it.
+`VOICE_MODE` selects how a call reaches the app. The engine, tools, admin page and webhook are the same in both modes.
 
 | | Always on | Serverless |
 | --- | --- | --- |
@@ -104,37 +91,41 @@ The conversation engine, the tools, the admin page and the webhook are the same 
 | Agent record at Sent | No `websocket_url` | A `websocket_url` and a signing secret |
 | Create the agent with | `python -m receptionist.cli agent create` | `python -m receptionist.cli agent create --websocket-url wss://YOUR-PROJECT.vercel.app/voice/ws` |
 
-Always on is the simplest setup and needs no public address to take calls. Serverless runs only when a call or a page request arrives, and it ends a call at the function limit. [Deploying](#deploying) has the steps for each.
+## Tenant rules
 
-## Features
+The rules live in code and do not depend on the prompt. [docs/features.md](docs/features.md) lists the rest of the behavior and what happens when something fails.
 
-The assistant books, reschedules and cancels by voice, texts the confirmation to the caller ID or to another number that it reads back digit by digit, transfers to the front desk and handles corrections, interruptions, silence, long calls and several calls at once. The admin page lists calls with transcripts, appointments with text status and a readiness card. A Call from your browser card places a call to the assistant from the admin page with the computer microphone, so a first try needs no phone and no tunnel. See [docs/features.md](docs/features.md) for the full list.
+- The assistant asks four safety questions first: gas smell, carbon monoxide alarm, water near an outlet or the breaker box, fire, smoke or sparking. `report_issue` refuses a report that lacks one of the four answers as a real true or false.
+- Any yes makes the work order an emergency and puts the call through to `ON_CALL_NUMBER`, whatever category or urgency the model chose. When an argument of the report is refused, the transfer still happens.
+- `MAINTENANCE_RULES` holds entries of the form `Category label:urgency:action`, separated by semicolons. The urgency is `emergency`, `urgent` or `routine`. The action is `transfer`, `alert` or `next_day`, and an emergency always transfers. The app refuses to start on a malformed entry and names it.
+- `transfer` puts the call through after one short safety line. `alert` texts the on-call number through the `work_order_alert` template. `next_day` leaves the ticket for the office.
+- Without an on-call number an emergency goes to the front desk while the office is open, and is otherwise logged and flagged. If the transfer does not connect, or the caller hangs up while it rings, the ticket stays and is flagged `needs_office`.
+- The Sent agent must list the on-call number as a transfer target. `agent create` and `agent update` set it, and `doctor` warns when it is missing.
+- A second report from the same number for the same unit and category inside `DUPLICATE_WINDOW_MINUTES` (120 by default) joins the open ticket, with no new ticket and no new text.
+- A tenant reads only the tickets of the number they call from. `check_my_request` takes no argument, and no tool accepts a ticket number. The only phone number that a tool accepts is the optional callback note of `report_issue`, and it is never used to look up a ticket.
+- The ticket text and every status text go to the caller ID, never to a number that the model supplies. A caller with a hidden number gets no text, and the assistant reads the ticket number aloud. `report_issue` takes an optional `callback_phone` that is checked as E.164 and kept as a note for the office. It is shown on the admin page, receives no text and is not in the on-call alert, which shows the ticket, unit, category, description and the caller ID. The unit allows only letters, digits, spaces, `#` and `-`, so it cannot carry a link. The ticket text uses `work_order_confirmation`, once per ticket revision. A failed text stays on the work order, and the admin page offers a resend.
+- One caller ID can make `MAX_TICKETS_PER_NUMBER_PER_HOUR` new tickets in an hour (5 by default). Past that, `report_issue` refuses with a plain message and sends no text, and an emergency is still logged and put through. Calls with a hidden caller ID share one count. A repeat report that joins an open ticket does not count.
+- A status change in the admin page (open, in progress, scheduled, resolved, cancelled) starts a new revision and sends `work_order_update` once.
+- `BUSINESS_HOURS` decide when a caller with a request that is not about repairs can be put through to `FRONT_DESK_NUMBER`. Hours use the form `mon-fri 09:00-17:00; sat 09:00-13:00`.
+- A caller who wants the office about leasing, rent or a complaint can leave a message when the office is closed or nobody picks up. `leave_message` stores it as a message record with a reference such as `MSG-2001`, the caller's name, a topic (`leasing`, `rent`, `complaint` or `other`), the text (1 to 600 characters) and an optional callback number. The tool is offered at every hour, and the office reads the message on the next business day. The admin page lists messages and marks them open or handled.
+- A message is always kept under the caller ID of the call, because the tool has no argument for it. The callback number is checked as E.164, kept as a note for the office and never texted, and `leave_message` sends no text at all. No tool reads a message back, so a caller cannot read what another number left. One caller ID can leave `MAX_MESSAGES_PER_NUMBER_PER_HOUR` messages in an hour (5 by default), and calls with a hidden caller ID share one count.
 
-## Stack
+Sample defaults, to be replaced with the rules of the real company (set them in `MAINTENANCE_RULES`, with `BUSINESS_HOURS`, `FRONT_DESK_NUMBER` and `ON_CALL_NUMBER`):
 
-| Layer | Choice |
-| --- | --- |
-| Runtime | Python 3.12, one asyncio loop for the web app and the Sent agent, or a Vercel Function that Sent dials for each call |
-| Web | FastAPI and uvicorn, static HTML and plain JavaScript modules |
-| Voice | `sentdm-voice-agents==0.2.0`, a text session with voice `emma` and language `en-US` |
-| Messages | `sentdm==0.57.0` |
-| Sent conformance harness | The harness in [sentdm/sent-dm-voice-protocol](https://github.com/sentdm/sent-dm-voice-protocol) (protocol 1.0.0, 17 scenarios) was run against the app in always on mode, with a made up key and no connection to Sent. The app connected, the harness accepted the handshake, and 1 scenario passed (the heartbeat). The other 16 failed at the first step that expects the fixed reply of the SDK's own conformance agent, such as `Hello from the conformance agent.` or the `echo` command, which a receptionist that greets as Maple Street Dental does not give. The frames the app sent passed the harness's schema checks, but that does not make the run a pass. The harness only listens for an agent that connects out and says that Sent dialing a `websocket_url` with a signed handshake is not covered, so the `/voice/ws` route could not be tested with it. |
-| Language model | Anthropic Messages API or any OpenAI compatible endpoint, over `httpx` |
-| Storage | SQLAlchemy 2 on SQLite, or Postgres when `DATABASE_URL` is set. Serverless mode needs Postgres |
-| Checks | Ruff, mypy strict, pytest (941 tests), a prose check, pip-audit, CodeQL |
-
-## Prerequisites
-
-- Python 3.12 or newer.
-- A Sent account with phone calls enabled by Sent, at least one voice number and an SMS sender. See [docs/going-live.md](docs/going-live.md).
-- A language model key.
-- A public HTTPS address for the webhook. This is optional for a first try in always on mode, because the app connects out to Sent. The webhook adds the call events and the text statuses. Serverless mode needs a public address for the calls themselves, which Vercel gives to every deployment.
+| Category | Urgency | Action |
+| --- | --- | --- |
+| Gas smell or carbon monoxide alarm | emergency | transfer |
+| Fire, smoke or sparking | emergency | transfer |
+| Active flooding | emergency | transfer |
+| No heat | urgent | alert |
+| Lockout | urgent | alert |
+| Appliance or fixture | routine | next_day |
+| Clogged sink or toilet | routine | next_day |
+| Pests | routine | next_day |
 
 ## Quick start
 
-### Try it in your browser
-
-A call from the admin page needs no phone, no carrier and no tunnel. The app connects out to Sent over a WebSocket, and the browser calls the voice number of the agent through the Sent voice client.
+Needs Python 3.12, a Sent account with phone calls enabled (see [docs/going-live.md](docs/going-live.md)), a voice number, an SMS sender and a language model key. The webhook is optional for a first try in always on mode, because the app connects out to Sent.
 
 ```bash
 git clone https://github.com/sentdm-examples/ai-voice-receptionist.git
@@ -144,40 +135,29 @@ pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-1. Edit `.env` and set `SENT_DM_API_KEY`, `LLM_API_KEY` (with `LLM_PROVIDER` when the key is not an Anthropic key), `FRONT_DESK_NUMBER` and an `ADMIN_PASSWORD` of at least 10 characters.
+1. Edit `.env` and set `SENT_DM_API_KEY`, `LLM_API_KEY` (with `LLM_PROVIDER` when the key is not an Anthropic key), `BUSINESS_NAME`, `ON_CALL_NUMBER`, `FRONT_DESK_NUMBER` and an `ADMIN_PASSWORD` of at least 10 characters.
 2. Create the voice agent. The command saves `SENT_VOICE_AGENT_ID` to `.env`.
 
    ```bash
    python -m receptionist.cli agent create
    ```
 
-3. Bind one of your voice numbers to the agent. `python -m receptionist.cli number list` shows the numbers of the account.
+3. Bind a voice number to the agent. `python -m receptionist.cli number list` shows the numbers of the account.
 
    ```bash
    python -m receptionist.cli number bind +12125550123
    ```
 
-4. Start the app.
+4. Start the app with `python -m receptionist`.
+5. Open http://localhost:8000, sign in and click Call in the Call from your browser card. Allow the microphone when the browser asks.
 
-   ```bash
-   python -m receptionist
-   ```
+The terminal prints `connected to voice.sent.dm` when the agent is ready. A new binding can take up to an hour to route calls. `python -m receptionist.cli doctor` reports the state of every part, including whether the number can take a browser call.
 
-5. Open http://localhost:8000, sign in with the admin password and click **Call** in the Call from your browser card. Allow the microphone when the browser asks.
+A browser call goes out as the agent's voice number and costs a few cents per leg. The ticket text then goes to that number, which cannot receive texts, so Sent reports a routing error. Set `BROWSER_CALL_TEXT_NUMBER` to a phone you control to receive the text instead. [docs/going-live.md](docs/going-live.md#trying-a-browser-call) lists the details, including that an emergency dials `ON_CALL_NUMBER` for real.
 
-The terminal prints `connected to voice.sent.dm` when the agent is ready. The card turns to Connected when the assistant picks up, and a call to a bound number can take up to an hour to follow a new binding. Run `python -m receptionist.cli doctor` to see the state of every part. The Browser call check says whether the number can take a call from the page.
+### Webhook and templates
 
-#### What to expect on a browser call
-
-- The call goes out as the voice number of the agent and to the same number, so the assistant answers it like any other call.
-- Each call leg costs a few cents from the Sent balance. Sent refuses a call when the balance is zero or below.
-- The page asks for the microphone. Browsers allow it on `localhost` and on HTTPS addresses only.
-- The assistant hears short sentences best. Pause after each one.
-- The booking is saved and listed on the page. The confirmation text goes to the caller ID, which in this test is the voice number of the agent. That number cannot receive texts, so Sent reports the text as failed. A real caller gets the text on their own phone.
-
-### Add the webhook
-
-The webhook is optional. It needs a public HTTPS address, such as a tunnel while you develop, and adds the call events and the text statuses to the admin page.
+The webhook needs a public HTTPS address (a tunnel works in development). It adds call events and text statuses to the admin page. The templates are required for ticket texts, which are blocked until Sent approves them.
 
 ```bash
 python -m receptionist.cli templates
@@ -185,142 +165,84 @@ python -m receptionist.cli webhook register https://your-address.example.com
 python -m receptionist.cli doctor
 ```
 
-`webhook register` saves `SENT_DM_WEBHOOK_SECRET` to `.env` with owner-only permissions. Restart the app after it.
+`templates` creates `work_order_confirmation`, `work_order_update` and `work_order_alert` and submits them for review. A template that exists as a draft, for example because Sent refused the first submission, is submitted again. Run the command once more after a rate limit message. `webhook register` saves `SENT_DM_WEBHOOK_SECRET` to `.env` with owner-only permissions. Restart the app after it. An account that created `work_order_alert` earlier must recreate it, see [Existing deployments](#existing-deployments).
 
-### Take a real phone call
-
-Once `doctor` shows that the number routes to the agent, call the voice number from any phone. The terminal prints lines such as these:
-
-```text
-INFO sentdm_voice_agents connected to voice.sent.dm
-INFO receptionist Call call_... started from +1 *** *** 0100.
-```
+When `doctor` shows that the number routes to the agent, call it from any phone. The terminal prints `INFO sentdm_voice_agents connected to voice.sent.dm`, then `INFO receptionist Call call_... started from +1 *** *** 0100.`
 
 ## Screenshots
 
-The screenshots come from the running admin page with the sample data of [`scripts/seed_demo.py`](scripts/seed_demo.py) for a fictional dental office. Every name and phone number in them is fictional, and the page masks the numbers in its lists.
+The screenshots and the recording come from the deployed admin page after a real emergency call on 2026-12-09. The page masks numbers in its lists.
+
+The Messages section is not in the recording. `python scripts/seed_demo.py` seeds three simulated messages for it.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/overview.png" alt="Admin page with call and appointment counts and a readiness card where every check is OK"></td>
-    <td width="50%"><img src="docs/screenshots/calls.png" alt="Call list with the caller, the outcome, the length and the start time of each call"></td>
+    <td width="33%"><img src="docs/screenshots/overview.png" alt="Admin dashboard with call counts, open work orders, emergencies, the readiness card and the work order list"></td>
+    <td width="33%"><img src="docs/screenshots/work-orders.png" alt="The work order list with urgency, status, text delivery and a needs the office badge on each ticket"></td>
+    <td width="33%"><img src="docs/screenshots/work-order-detail.png" alt="A work order dialog with the description, the safety answers, the status buttons and the text history"></td>
   </tr>
   <tr>
-    <td align="center">The counts and the readiness card show whether the assistant can take calls.</td>
-    <td align="center">Each call shows its outcome and length, and the tabs filter booked and transferred calls.</td>
+    <td>Counts, readiness card and work orders.</td>
+    <td>Urgency, status and text delivery, with a badge when the office has to step in.</td>
+    <td>A ticket with its safety answers, text history and status buttons.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/call-transcript.png" alt="Call details with a transcript of the conversation and the tool calls the assistant made"></td>
-    <td width="50%"><img src="docs/screenshots/appointments.png" alt="Appointment list with the text status of each booking, one of them failed"></td>
+    <td width="33%"><img src="docs/screenshots/call-details.png" alt="Call details with a transcript of the conversation and the tool calls the assistant made"></td>
+    <td width="33%"><img src="docs/screenshots/sign-in.png" alt="The admin sign-in page with a password field"></td>
+    <td width="33%"></td>
   </tr>
   <tr>
-    <td align="center">A call opens with its transcript, the tool calls and the events from Sent.</td>
-    <td align="center">Each appointment shows the status of its confirmation text.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/failed-text.png" alt="Appointment details with a failed text, the reason from Sent and a Resend text button"></td>
-    <td width="50%"><img src="docs/screenshots/sign-in.png" alt="Admin sign-in page with a password field"></td>
-  </tr>
-  <tr>
-    <td align="center">A failed text shows the reason from Sent and a Resend text button.</td>
-    <td align="center">The admin page sits behind a sign-in page.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/browser-call.png" alt="The Call from your browser card with the receptionist number, a status, Call and Hang up buttons and four notes"></td>
-    <td width="50%"></td>
-  </tr>
-  <tr>
-    <td align="center">The Call from your browser card places a test call with no phone and no carrier.</td>
+    <td>A call with its transcript, tool calls and Sent events.</td>
+    <td>The sign-in page.</td>
     <td></td>
   </tr>
 </table>
 
-To open the same page on your own machine, install the dev dependencies, build the sample database and start the app on it. Sign in with the password `preview-only`.
-
-```bash
-python scripts/seed_demo.py --db /tmp/demo.db
-python scripts/seed_demo.py --db /tmp/demo.db --serve
-```
-
-The second command listens on port 8000 and takes `--port` to change it. The script refuses to overwrite an existing database file, so use a new path for each run.
-
-## Behaviour
-
-| Situation | What happens |
-| --- | --- |
-| Caller wants a time | `find_slots` returns real free times in the business time zone, and the model offers at most three. |
-| Caller dictates another mobile number | `book_appointment` refuses to book until the digits were read back, then the same call books and texts that number. |
-| Caller names a weekday and a date that disagree | `find_slots`, `book_appointment` and `reschedule_appointment` accept an optional `weekday`. A mismatch is refused before anything is written, and the text names the real weekday of the date so the model can confirm it with the caller. |
-| Caller asks to move or cancel | Only the appointment of the caller ID is found, and a reschedule sends a new text with a new idempotency key. |
-| Caller withholds the number | Tools that need it refuse, and the assistant offers the front desk. |
-| Caller asks for a person | The assistant says one sentence and uses the `transfer` tool to the front desk number. |
-| Caller corrects the last words | `said.correction` clears queued speech and the last utterance is answered again. |
-| Caller talks over the assistant | Queued speech is cleared and a stale model answer is dropped. |
-| Silence | The assistant asks once whether the caller is still there, then ends the call. |
-
-Hours use the form `mon-fri 09:00-17:00; sat 09:00-13:00`, and services use `Name:minutes`. Daylight saving days skip times that do not exist and list repeated local times once.
-
-## Key integration points
-
-Idempotent text, no pinned channel, template fallback (`receptionist/sms.py`, `receptionist/sentclient.py`):
-
-```python
-base = f"appointment-{appointment.id}-r{appointment.revision}"
-return base if appointment.sms_attempts == 0 else f"{base}-a{appointment.sms_attempts}"
-```
-
-The agent record that Sent expects (`agent_body` in `receptionist/sentclient.py`) names a text session, voice `emma`, the tools `hangup` and `transfer`, the front desk as transfer target and fallback, and the call limits.
-
-Double booking is prevented by the database, not by a check (`receptionist/models.py`):
-
-```python
-class AppointmentUnit(Base):
-    unit: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-```
-
-The signature check reuses the scheme of the webhook receivers repo: an HMAC over `id.timestamp.body`, both header families and a five minute window (`receptionist/verify.py`).
-
-The handshake of a call that Sent dials is signed the same way, with the agent id, the timestamp and an empty body, and the key is the base64 decoded `signing_secret` of the agent (`receptionist/handshake.py`).
-
-## Failure behavior
-
-| What goes wrong | What the app does |
-| --- | --- |
-| The language model fails or times out | One apology, then a transfer to the front desk, or a goodbye and hangup when none is set. |
-| The model calls an unknown tool or sends bad arguments | The error goes back to the model as plain text and the call continues. |
-| The text fails after a booking | The booking stays. The caller is told, and the admin page shows the reason and a resend button. |
-| The text is accepted but cannot be saved | The send counts as sent and the error is logged. |
-| The caller hangs up during a booking | The booking and its text finish, and nothing else is spoken. Nothing is booked if the tool had not started. |
-| The Sent connection drops | The SDK reconnects and resumes the session. A session that cannot resume is marked `session_lost`. |
-| The connection of a call that Sent dialled drops | The call is stored as `session_lost` and Sent follows the fallback of the agent, because that session cannot be resumed. |
-| A call reaches the function limit | Sent ends the call at the call limit of the agent, which is below the function limit. A function that is cut off anyway leaves the call as `session_lost` or `shutdown`, and the webhook finishes it. |
-| Sent refuses the connection | The status on the admin page says why, and the app retries every two minutes. |
-| More calls than `MAX_CONCURRENT_CALLS` | The extra call hears a busy line and is transferred or ended. |
-| A webhook is delivered twice or out of order | The event id is stored in the same transaction as its effect, and statuses never move backwards. |
-| A webhook fails to process | The transaction rolls back, the app answers 500 and Sent delivers it again. |
-
-## Security design
-
-The webhook signature is checked in constant time over the raw body. The handshake of a call that Sent dials is signed too, and the app refuses it before the upgrade when the signature, the time, the agent or the event id is wrong. The admin page uses a signed `HttpOnly` cookie and a login lockout. The model never receives a full caller number, and no tool takes a phone number or an id from the model. See [docs/security.md](docs/security.md).
+To open the same page locally, run `python scripts/seed_demo.py --db /tmp/demo.db`, then the same command with `--serve` (port 8000, `--port` changes it). The password is `preview-only`. The script refuses to overwrite an existing database file.
 
 ## Configuration
+
+Every setting is an environment variable, and [.env.example](.env.example) lists the same variables. A value in the environment overrides `.env`, and an empty value counts as unset.
 
 | Variable | Meaning |
 | --- | --- |
 | `SENT_DM_API_KEY` | The Sent API key. It authenticates the WebSocket and the REST calls. |
-| `SENT_VOICE_AGENT_ID` | The voice agent that this app serves. `agent create` saves it. |
 | `SENT_DM_WEBHOOK_SECRET` | The signing secret of the webhook. `webhook register` saves it. |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | `anthropic` or `openai`, the key, the model and an optional compatible base URL. |
-| `FRONT_DESK_NUMBER` | The E.164 number for transfers and the fallback. |
-| `BUSINESS_NAME`, `BUSINESS_TIMEZONE`, `BUSINESS_HOURS`, `SERVICES`, `CLOSED_DATES` | The business that the assistant speaks for. |
-| `ADMIN_PASSWORD` | Locks the admin page. Without it the page is open and the app warns. |
-| `DATABASE_URL` | Postgres URL. SQLite in `data/` when empty. `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING` are read when it is empty, and `postgres://` and `postgresql://` addresses with `?sslmode=require` work. |
-| `VOICE_MODE` | `connect`, the default, or `serve`. In `serve` mode Sent dials this app and the app opens no connection. It is `serve` on Vercel unless set. |
+| `SENT_SANDBOX` | `true` makes Sent validate texts without delivering them. `false` by default. |
+| `SENT_BASE_URL`, `SENT_VOICE_URL` | Optional: other addresses for the Sent REST API and the voice service. Empty uses the SDK default. |
+| `SENT_VOICE_AGENT_ID`, `SENT_VOICE_AGENT_NAME` | The voice agent that this app serves, which `agent create` saves, and optionally the name it gives the agent. |
 | `SENT_VOICE_SIGNING_SECRET` | `serve` mode: the signing secret of the agent, which Sent shows once. `agent create --websocket-url` saves it. |
+| `VOICE_MODE` | `connect`, the default, or `serve`. In `serve` mode Sent dials this app and the app opens no connection. It is `serve` on Vercel unless set. |
+| `VOICE_NAME`, `VOICE_LANGUAGE` | The voice of the assistant and its language. `emma` and `en-US` by default. |
 | `PUBLIC_BASE_URL` | `serve` mode, optional: the public address of the app, so `doctor` can compare it with the `websocket_url` of the agent. |
+| `BUSINESS_NAME` | The property company the assistant speaks for, 2 to 40 characters. `Cedar Court Apartments` by default. Tenants hear it, so set your own. |
+| `BUSINESS_TIMEZONE` | The time zone of the office hours. `America/New_York` by default. |
+| `BUSINESS_HOURS` | The office hours, such as `mon-fri 09:00-17:00; sat 09:00-13:00`. |
+| `CLOSED_DATES` | Comma separated dates when the office is closed, such as `2026-12-25`. |
+| `DEFAULT_COUNTRY_CODE` | The country code for numbers that a caller says without one. `+1` by default. |
+| `FRONT_DESK_NUMBER` | The E.164 number of the office, for requests that are not about maintenance and as the fallback when there is no on-call number. |
+| `ON_CALL_NUMBER` | The E.164 number that emergencies are put through to and that urgent tickets are texted to. |
+| `BROWSER_CALL_TEXT_NUMBER` | Optional E.164 number that receives the ticket texts of a call from the admin page, which has no caller phone. Empty by default, so the text goes to the caller ID and fails. Leave it empty in production. Only a call whose caller ID is the voice number that was called uses it, and a real caller is always texted at their own caller ID. |
+| `MAINTENANCE_RULES` | The triage rules, as `Category label:urgency:action` entries separated by semicolons. The sample defaults are in [Tenant rules](#tenant-rules). |
+| `DUPLICATE_WINDOW_MINUTES` | How long a second report for the same unit and category joins the open ticket. 120 by default. |
+| `MAX_TICKETS_PER_NUMBER_PER_HOUR` | The most new tickets that one caller ID can make in an hour, from 1 to 100. 5 by default. Past it `report_issue` refuses and sends no text, and an emergency is still put through. |
+| `MAX_MESSAGES_PER_NUMBER_PER_HOUR` | The most messages that one caller ID can leave for the office in an hour, from 1 to 100. 5 by default. Past it `leave_message` refuses and saves nothing. Calls with a hidden caller ID share one count. No text is sent for a message. |
+| `GREETING` | Optional: the first sentence of the call. It should say that the caller is talking to an AI, and `doctor` warns when it does not. |
+| `MAX_TURNS` | The most turns in one call. 40 by default. |
 | `MAX_CALL_SECONDS` | The longest call. 600 in `connect` mode and 270 in `serve` mode when empty. |
-
-See [.env.example](.env.example) for the rest.
+| `MAX_CONCURRENT_CALLS` | The most calls at once for one instance. 5 by default. |
+| `MAX_UTTERANCE_CHARS` | The longest caller utterance that is sent to the model. 500 by default. |
+| `SILENCE_SECONDS` | How long a caller can be silent before the assistant asks if they are still there. 20 by default. |
+| `FILLER_SECONDS` | How long the model can take before the assistant says "One moment." 4 by default. |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | `anthropic` or `openai`, the key, the model and an optional compatible base URL. |
+| `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES` | The total time budget for one model answer and the retries for transient errors. 12 and 2 by default. |
+| `TEMPLATE_WORK_ORDER`, `TEMPLATE_WORK_ORDER_UPDATE`, `TEMPLATE_WORK_ORDER_ALERT` | The names of the ticket text, the status update text and the on-call alert text. |
+| `ADMIN_PASSWORD` | Locks the admin page and its API. At least 10 characters. The app refuses to start with a shorter or an empty one, except for a local run where `HOST` is `127.0.0.1`, `::1` or `localhost`, outside Vercel and outside `serve` mode. There an empty password leaves the page open and the app warns. |
+| `TRUST_PROXY` | The number of proxies in front of the app, such as `1`, so the login lockout and the secure cookie use the forwarded address. Empty means none, except on Vercel, where it is `1` unless set. A value that is set wins, so `0` switches it off. Set it only when a proxy overwrites `X-Forwarded-For` and `X-Forwarded-Proto`, because the app believes them. |
+| `DATABASE_URL` | Postgres URL. SQLite in `data/` when empty. `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING` are read when it is empty, and `postgres://` and `postgresql://` addresses with `?sslmode=require` work. |
+| `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING` | Fallbacks for `DATABASE_URL`, which Vercel sets when a Postgres database is connected. |
+| `VERCEL`, `VERCEL_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_BRANCH_URL` | Set by Vercel. `VERCEL` makes `serve` the default mode, and the address variables tell the app and `doctor` which host names are its own. Do not set them by hand. |
+| `HOST`, `PORT` | The address and port of the web server. `127.0.0.1` and `8000` by default, and `0.0.0.0` in the Docker image. |
 
 ## API
 
@@ -328,20 +250,26 @@ See [.env.example](.env.example) for the rest.
 | --- | --- |
 | `POST /webhooks/sent` | Signed Sent events. |
 | `GET /healthz` | Liveness. |
-| `GET /api/config` | Public business name, hours and services. |
-| `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session` | Admin session. |
-| `GET /api/admin/summary`, `GET /api/admin/readiness` | Counts and the readiness checks. |
-| `GET /api/admin/web-call` | Whether a browser call is possible, the number it calls and the reason when it is not. |
-| `POST /api/admin/web-call/token` | A short-lived voice token as plain text for the browser, limited to 10 requests a minute. |
+| `GET /` and `GET /login` | The admin page and its sign-in page. |
 | `GET /sw.js` | The service worker of the voice client, served from the site root. |
 | `WebSocket /voice/ws` | The call that Sent dials in serverless mode. Needs the signed handshake, and answers `401` before the upgrade when it fails. |
-| `GET /api/admin/calls`, `GET /api/admin/calls/{id}` | Calls and one transcript. |
-| `GET /api/admin/appointments`, `GET /api/admin/appointments/{id}` | Appointments and one detail. |
-| `POST /api/admin/appointments/{id}/resend-text` | Sends a failed text again. |
+| `GET /api/config` | Public business name, time zone, sandbox flag, hours and front desk. |
+| `GET /api/admin/session` | Whether the browser holds a valid admin session. |
+| `POST /api/admin/login`, `POST /api/admin/logout` | Start and end the admin session. |
+| `GET /api/admin/summary` | Counts: calls today, active calls, open work orders, open messages, open emergencies, tickets that need the office and failed texts. |
+| `GET /api/admin/readiness` | The readiness checks. |
+| `GET /api/admin/web-call` | Whether a browser call is possible, the number it calls and the reason when it is not. |
+| `POST /api/admin/web-call/token` | A short-lived voice token as plain text for the browser, limited to 10 requests a minute. |
+| `GET /api/admin/calls`, `GET /api/admin/calls/{id}` | Calls and one transcript, with the work orders and messages of that call. |
+| `GET /api/admin/work-orders`, `GET /api/admin/work-orders/{ticket}` | Work orders sorted by urgency and then newest, and one detail. |
+| `POST /api/admin/work-orders/{ticket}/status` | Sets the status and sends the status update text. |
+| `POST /api/admin/work-orders/{ticket}/resend-text` | Sends a failed ticket text again. |
+| `GET /api/admin/messages`, `GET /api/admin/messages/{reference}` | Messages that callers left for the office, open ones first and then the newest, and one detail with the full text. |
+| `POST /api/admin/messages/{reference}/status` | Sets a message to `open` or `handled`. Sends no text. |
 
 ```bash
 curl -X POST http://localhost:8000/api/admin/login -H 'content-type: application/json' -d '{"password":"..."}' -c jar
-curl -b jar http://localhost:8000/api/admin/calls
+curl -b jar http://localhost:8000/api/admin/work-orders
 ```
 
 ## Project layout
@@ -351,18 +279,29 @@ ai-voice-receptionist/
 ├── app.py                         The entry point that Vercel loads, in serve mode
 ├── vercel.json                    Vercel function settings: duration and files to include
 ├── .vercelignore                  Files that Vercel does not upload
+├── render.yaml                    Render blueprint
+├── Dockerfile                     The image for Render or Docker
+├── docker-entrypoint.sh           Starts the app in the container
+├── pyproject.toml                 Package, dependencies and tool settings
+├── .env.example                   Every setting with its default
 ├── receptionist/                  The app: engine, tools, rules, Sent clients, webhooks, admin API
 │   ├── static/                    Admin page
-│   │   ├── js/webcall.js          The Call from your browser card
+│   │   ├── index.html             The dashboard with the work order and message lists and dialogs
+│   │   ├── login.html             The sign-in page
+│   │   ├── css/app.css            Styles
+│   │   ├── js/                    Dashboard, calls, work orders, messages, readiness and browser call modules
 │   │   └── vendor/
 │   │       └── sent-voice-client/ The pinned Sent voice client bundle, its licenses and sw.js
-│   ├── templates/                 The two SMS templates
+│   ├── templates/                 The three ticket text templates
 │   ├── voice.py                   The connection that the app opens to Sent in always on mode
 │   ├── voice_server.py            The /voice/ws route that Sent dials in serverless mode
 │   ├── handshake.py               Handshake verification, replay guard and the websocket_url check
 │   ├── vercel.py                  Builds the app for Vercel and explains a bad setting
 │   ├── webcall.py                 Picks the number for a browser call and mints its token
-│   └── prompt.txt                 The system prompt
+│   ├── workorders.py              Work orders: tickets, duplicates, status changes, own number access
+│   ├── office_messages.py         Office messages: the record a caller leaves for the office, status, hourly limit
+│   ├── schedule.py                Office hours, closed dates and the triage rules
+│   └── prompt.txt                 The system prompt of the maintenance line
 ├── tests/                         pytest suite with a fake call, a fake model and stand-in servers
 ├── scripts/
 │   ├── lint_prose.py              The prose check
@@ -370,175 +309,120 @@ ai-voice-receptionist/
 └── docs/                          Features, security, going live, assets
 ```
 
-## Deploying
+## Deploy
 
-### Always on: Render or Docker
+Pick the mode first, as described in [Choose where to run it](#choose-where-to-run-it).
 
-In always on mode (`VOICE_MODE=connect`, the default) the app holds a WebSocket open to Sent, so it needs a process that keeps running. Render and Docker fit. A platform that stops the process between requests does not fit this mode. Use the serverless mode on [Vercel](#deploy-on-vercel) there.
+| Where | Mode | Needs |
+| --- | --- | --- |
+| Render or Docker, always on | `VOICE_MODE=connect` | A process that keeps running, one instance |
+| Vercel, serverless | `VOICE_MODE=serve` | Postgres and a public `https` address |
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/sentdm-examples/ai-voice-receptionist)
+<p>
+  <a href="https://render.com/deploy?repo=https://github.com/sentdm-examples/ai-voice-receptionist"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render"></a>
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fsentdm-examples%2Fai-voice-receptionist&env=SENT_DM_API_KEY%2CLLM_API_KEY%2CADMIN_PASSWORD&envDescription=The%20Sent%20API%20key%2C%20a%20language%20model%20key%20and%20an%20admin%20password%20of%20at%20least%2010%20characters&envLink=https%3A%2F%2Fgithub.com%2Fsentdm-examples%2Fai-voice-receptionist%23configuration&project-name=ai-voice-receptionist&repository-name=ai-voice-receptionist"><img src="https://vercel.com/button" alt="Deploy with Vercel"></a>
+</p>
+
+Every path needs a Sent account with phone calls enabled ([docs/going-live.md](docs/going-live.md)). Run the commands below on your own computer after the [Quick start](#quick-start) install, with `SENT_DM_API_KEY` set in `.env`.
+
+### Render
+
+The blueprint in `render.yaml` creates one Docker web service on the Starter plan with `/healthz` as its health check, `LLM_PROVIDER=anthropic`, `BUSINESS_NAME`, `BUSINESS_TIMEZONE` and `TRUST_PROXY=1` preset. It creates no database and no disk.
+
+1. Deploy with the button and fill in `SENT_DM_API_KEY`, `LLM_API_KEY`, `ADMIN_PASSWORD` (at least 10 characters), `ON_CALL_NUMBER`, `FRONT_DESK_NUMBER` and `DATABASE_URL`. Leave `SENT_VOICE_AGENT_ID` and `SENT_DM_WEBHOOK_SECRET` empty for now. Without `DATABASE_URL` the app uses SQLite inside the container and loses it on every deploy, so use a Postgres URL or add a disk.
+2. On your computer run the setup commands. `agent create` saves `SENT_VOICE_AGENT_ID` and `webhook register` saves `SENT_DM_WEBHOOK_SECRET` to `.env`. Copy both to the Render environment, which restarts the service.
+
+```bash
+python -m receptionist.cli agent create
+python -m receptionist.cli number bind +12125550123
+python -m receptionist.cli webhook register https://YOUR-SERVICE.onrender.com
+python -m receptionist.cli templates
+python -m receptionist.cli doctor
+```
+
+### Docker
 
 ```bash
 docker build -t ai-voice-receptionist .
 docker run --env-file .env -p 8000:8000 -v receptionist-data:/app/data ai-voice-receptionist
+curl http://localhost:8000/healthz
 ```
 
-Go-live checklist: set `ADMIN_PASSWORD`, serve over HTTPS, use Postgres or a persistent disk, run one instance, register the webhook for the real domain, finish 10DLC for US numbers and rotate any key that leaked. Stopping the app closes the WebSocket with code 1000, so live calls follow the agent fallback.
+The volume keeps the SQLite file. The image also has a built-in healthcheck on `/healthz`. The image binds `0.0.0.0`, so `ADMIN_PASSWORD` is required. Run `agent create`, `number bind`, `webhook register` (it needs a public HTTPS address), `templates` and `doctor` as in the Render step, then restart the container after the two saved values change. More in [docs/going-live.md](docs/going-live.md#docker).
 
-## Deploy on Vercel
+### Vercel
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fsentdm-examples%2Fai-voice-receptionist&env=SENT_DM_API_KEY%2CLLM_API_KEY%2CADMIN_PASSWORD&envDescription=The%20Sent%20API%20key%2C%20a%20language%20model%20key%20and%20an%20admin%20password%20of%20at%20least%2010%20characters&envLink=https%3A%2F%2Fgithub.com%2Fsentdm-examples%2Fai-voice-receptionist%23configuration&project-name=ai-voice-receptionist&repository-name=ai-voice-receptionist)
+Postgres is required, because a function keeps no files. The first deploy answers `503` until `DATABASE_URL` exists.
 
-Vercel runs the app as one Python function. For every call, Sent opens a WebSocket to `wss://YOUR-PROJECT.vercel.app/voice/ws`, and the function keeps it open until the call ends.
+1. Deploy with the button and fill in `SENT_DM_API_KEY`, `LLM_API_KEY` and `ADMIN_PASSWORD` (at least 10 characters).
+2. In the Storage tab of the project, create and connect a Neon Postgres database. Vercel sets `DATABASE_URL` and the app creates its tables on the first request.
+3. Create the agent with the production domain (not the link of a single deployment, which has a sign-in page Sent cannot pass):
 
-You need a Vercel account and a Sent account with calls enabled.
+   ```bash
+   python -m receptionist.cli agent create --websocket-url wss://YOUR-PROJECT.vercel.app/voice/ws
+   ```
 
-### 1. Deploy
+4. Under Settings, Environment Variables, add `SENT_VOICE_AGENT_ID` and `SENT_VOICE_SIGNING_SECRET` from `.env`, plus `ON_CALL_NUMBER`, `FRONT_DESK_NUMBER` and the business settings. `VOICE_MODE` and `TRUST_PROXY` need no value on Vercel. Redeploy.
+5. Run the rest:
 
-Click the button and fill in the three values it asks for:
+   ```bash
+   python -m receptionist.cli number bind +12125550123
+   python -m receptionist.cli webhook register https://YOUR-PROJECT.vercel.app
+   python -m receptionist.cli templates
+   python -m receptionist.cli doctor
+   ```
 
-- `SENT_DM_API_KEY`
-- `LLM_API_KEY`
-- `ADMIN_PASSWORD`, at least 10 characters
+   Add the new `SENT_DM_WEBHOOK_SECRET` to the Vercel variables and redeploy. `doctor` needs `VOICE_MODE=serve` and `PUBLIC_BASE_URL=https://YOUR-PROJECT.vercel.app` in the local `.env` to check the Voice endpoint.
 
-The first deploy shows a 503 error that says `DATABASE_URL` is missing. That is expected, and the next step fixes it.
+A call ends after 270 seconds by default, because a function stops at 300 seconds on Hobby. The full steps and limits are in [docs/going-live.md](docs/going-live.md#vercel).
 
-### 2. Add a database
+### After a deploy
 
-Vercel keeps no files between requests, so the app stores its data in Postgres.
+1. Open the app address, sign in and check that every readiness item is OK.
+2. Bind a voice number. A new binding can take up to an hour to route calls.
+3. Click Call in the Call from your browser card and talk to the assistant.
+4. When a call fails, run `doctor`, read the logs of the service or function, and check the call log on the admin page. [docs/going-live.md](docs/going-live.md) lists the usual causes.
 
-1. Open the **Storage** tab of the project.
-2. Create a **Neon** Postgres database and connect it to the project.
-3. Redeploy from the **Deployments** tab.
+### Existing deployments
 
-Vercel sets `DATABASE_URL` and `POSTGRES_URL` for you, and the app creates its tables on the first request. Pick the same region for the database and the function, so each query stays fast.
+The `work_order_alert` template has the variables `business_name`, `ticket_number`, `unit`, `category`, `tenant_name`, `caller_id` and `description`. Sent approves a template as it was submitted, so an account that created an earlier version with a `callback_phone` variable must recreate it: remove the old template in the Sent dashboard and run `python -m receptionist.cli templates` again.
 
-### 3. Create the agent
+The app creates the `office_messages` table the first time it starts after an update, the same way it creates its other tables, and keeps every existing row. No command is needed.
 
-Run this on your own computer. First copy the production domain of your project: open **Settings**, then **Domains**, and copy the address that ends in `.vercel.app`. Use that address and not the link of a single deployment. Vercel protects those links with a sign-in page, and Sent cannot get past it.
+## Testing
 
 ```bash
-git clone https://github.com/sentdm-examples/ai-voice-receptionist.git
-cd ai-voice-receptionist
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env
+pytest
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/receptionist_test pytest
 ```
 
-Open `.env` and set `SENT_DM_API_KEY`, `FRONT_DESK_NUMBER` and your business details. Then create the agent:
+The suite needs no Sent key and no model key. On SQLite it must report 1723 passed and 2 skipped, the two that need a Postgres server. The second command runs them, and it drops and recreates the app tables in that database, so point it at a throwaway one. CI also runs the suite on Postgres 17. [CONTRIBUTING.md](CONTRIBUTING.md) lists every check.
 
-```bash
-python -m receptionist.cli agent create --websocket-url wss://YOUR-PROJECT.vercel.app/voice/ws
-```
+The tests use scripted stand-ins and cover the conversation engine, tools and safety rules, triage rules, work orders, office messages, admin routes, webhooks and the handshake, serve and connect modes, the templates command and the demo seed.
 
-The command writes `SENT_VOICE_AGENT_ID` and `SENT_VOICE_SIGNING_SECRET` to `.env`. It never prints the secret, and Sent shows it only once. If you lose it, `python -m receptionist.cli agent rotate-secret` makes a new one.
-
-### 4. Give Vercel the agent settings
-
-In the project, open **Settings**, then **Environment Variables**. Add the variables below and redeploy.
-
-| Variable | Value |
-| --- | --- |
-| `SENT_VOICE_AGENT_ID` | From `.env`. |
-| `SENT_VOICE_SIGNING_SECRET` | From `.env`. |
-| `TRUST_PROXY` | `1`. The login lockout and the secure cookie then use the address that Vercel forwards. |
-| `FRONT_DESK_NUMBER`, `BUSINESS_NAME`, `BUSINESS_TIMEZONE`, `BUSINESS_HOURS`, `SERVICES`, `LLM_PROVIDER` | Your business and model, as in `.env.example`. |
-| `MAX_CALL_SECONDS` | Optional. Calls last 270 seconds when empty. |
-
-You do not need to set `VOICE_MODE`. On Vercel it is `serve` automatically.
-
-### 5. Bind a number
-
-Send the calls of one of your voice numbers to the agent:
-
-```bash
-python -m receptionist.cli number bind +12125550123
-```
-
-### 6. Try it
-
-Open the production address, sign in with the admin password and click **Call** in the Call from your browser card. A call to a new binding can take up to an hour to start routing.
-
-### Optional: the webhook
-
-The webhook adds Sent's call events and the status of each text to the call log. It also closes a call that the function limit cut off.
-
-```bash
-python -m receptionist.cli templates
-python -m receptionist.cli webhook register https://YOUR-PROJECT.vercel.app
-```
-
-The second command saves `SENT_DM_WEBHOOK_SECRET` to `.env`. Add it to the Vercel variables and redeploy.
-
-### Optional: check the setup
-
-Add `VOICE_MODE=serve` and `PUBLIC_BASE_URL=https://YOUR-PROJECT.vercel.app` to the local `.env`, then run:
-
-```bash
-python -m receptionist.cli doctor
-```
-
-The **Voice endpoint** check confirms that the secret is set and that the agent dials your address. It does not place a call. The readiness card on the deployed page runs the same check. Set `PUBLIC_BASE_URL` there only if you use a custom domain.
-
-### Call length
-
-A function stops after 300 seconds on the Hobby plan and after 800 seconds on Pro. `vercel.json` sets `maxDuration` to `max`, which is the limit of your plan. The app starts wrapping up the call 20 seconds before it.
-
-A function that has been idle needs a moment to wake up. Sent gives up on a connection that is not accepted within 5 seconds, and the call then follows the agent's fallback number.
-
-## Requirements
-
-- Sent support must enable phone calls for the account (support@sent.dm). On an account without it, creating an agent works and connecting returns `403` ("voice is not enabled for the account"), which the app shows as `refused` on the admin page.
-- A voice number with calls on, bound to the agent. Calls follow the binding within about an hour.
-- Optional: a webhook subscribed to `call` and `message` events. Without it the call log and the text statuses stay empty.
-- A language model key, for example an Anthropic key or any OpenAI compatible endpoint.
-- An SMS sender and an approved confirmation template, and US 10DLC registration for US delivery.
-
-## What was tested
-
-| Area | Result |
-| --- | --- |
-| Test suite | The tests run the conversation, tools, appointment rules, webhooks and both connection modes on SQLite and Postgres 17 with scripted stand-ins. |
-| Always on mode, real Sent account | A call placed from the admin page reached the agent, booked an appointment through the tools and stored the transcript and the call events. |
-| Serverless mode, real Sent account | Sent dialed the `/voice/ws` route of the app through a tunnel. The handshake was accepted, the greeting was spoken, a tool ran and the call completed. |
-| Vercel deployment | The app was deployed to a Vercel production domain with a Neon Postgres database. A signed WebSocket client played Sent: a wrong signature and a stale timestamp were refused with `401`, a valid handshake was accepted in under half a second, the assistant greeted the caller, and a spoken booking was saved to the database and shown on the admin page. A call placed by Sent to the Vercel deployment itself was not checked. |
-| Render and Docker | `render.yaml` passes Render's published schema, and the Docker image from the `Dockerfile` starts, answers `/healthz` and serves the admin page. A deployment on Render itself was not made. |
-| Language model | An OpenAI compatible endpoint answered live. The Anthropic client was tested against a local stand-in only. |
-| Confirmation text | A text sent to the voice number of the same account failed, which is expected because that number cannot receive texts. Delivery to a real phone was not checked. |
+The dated runs against a real Sent account and the known gaps are in the [verification log](docs/going-live.md#what-has-been-verified).
 
 ## FAQ
 
-**Can I run it on Vercel?**
-
-Yes. Set `VOICE_MODE=serve`, which is the default on Vercel, give the agent a `websocket_url` that points at `/voice/ws`, and add Postgres. Vercel Functions serve WebSockets on every plan. Each call is one WebSocket on one function instance, and nothing is kept in memory between calls. [Deploy on Vercel](#deploy-on-vercel) has the steps.
-
 **What happens when a call is longer than the function limit?**
 
-Vercel closes a connection when its function reaches the maximum duration, 300 seconds on Hobby and 800 on Pro. The app stays below it. The agent's call limit defaults to 270 seconds in serverless mode, so Sent ends the call with `max_duration` first, and the assistant starts to wrap up 20 seconds earlier: on the caller's next turn it says that the call reached its time limit and transfers to the front desk, or says goodbye. On Pro, raise `MAX_CALL_SECONDS` up to 780 and run `agent update` so the agent has the same limit. If a function is cut off anyway, the call is stored as `session_lost` or `shutdown`, and Sent follows the fallback of the agent, because a connection that Sent opened cannot be resumed.
+Vercel closes a connection at the function's maximum duration, 300 seconds on Hobby and 800 on Pro. The agent's call limit defaults to 270 seconds in serverless mode, so Sent ends the call with `max_duration` first. The assistant starts to wrap up 20 seconds earlier: on the caller's next turn it says the call reached its time limit and transfers, or says goodbye. On Pro, raise `MAX_CALL_SECONDS` up to 780 and run `agent update` so the agent has the same limit. If a function is cut off anyway, the call is stored as `session_lost` or `shutdown` and Sent follows the agent's fallback, because a connection that Sent opened cannot be resumed.
 
-**Why does the agent say Sent dials this app?**
+**Why does the admin page say Sent dials this app?**
 
-In serverless mode the app holds no connection to Sent, so there is nothing to show as connected. The admin page says Sent dials this app when the agent id and the signing secret are set, and says the agent is not running when one of them is missing. The Voice endpoint check in `doctor` and on the readiness card tests the same things and compares the address of the agent with the address of the app. The count of active calls comes from the call log.
+In serverless mode the app holds no connection to Sent, so there is nothing to show as connected. The page says Sent dials this app when the agent id and signing secret are set, and says the agent is not running when one is missing. The Voice endpoint check in `doctor` and on the readiness card tests the same things and compares the agent's address with the app's. The active call count comes from the call log.
 
-**Can I use another language model?**
+**What if no one is on call?**
 
-Yes. Set `LLM_PROVIDER=openai` and `LLM_BASE_URL` to any OpenAI compatible chat completions endpoint.
+Leave `ON_CALL_NUMBER` empty. `doctor` and the startup output warn about it. An emergency then goes to the front desk while the office is open. When the office is closed the ticket is logged and flagged `needs_office`, and the assistant tells the caller to dial 911 if anyone is in danger.
 
 **Do I need a tunnel?**
 
-Not to try always on mode, and not to deploy on Vercel. In always on mode the app opens the WebSocket to Sent itself, and the browser card talks to Sent through the app, so `localhost` is enough. Only the webhook needs a public address there. In serverless mode the deployment already has a public `https` address, which is what Sent dials. To try serverless mode on your own machine you would need a tunnel to port 8000, because Sent only dials public `wss` addresses.
+Not for always on mode and not for Vercel. In always on mode the app opens the WebSocket itself, and the browser card talks to Sent through the app, so `localhost` is enough. Only the webhook needs a public address. To try serverless mode on your own machine a tunnel to port 8000 is needed, because Sent dials only public `wss` addresses.
 
 **Why does a browser call fail with `callback_timeout`?**
 
-The voice number has a callback URL, and Sent asks that address what to do with the call. When the address is dead or slow, the call fails with `callback_timeout`. The Browser call check in `doctor` and on the readiness card names the number. Bind a number without a callback URL, or remove the callback URL in the Sent dashboard.
-
-**What does a browser call cost?**
-
-A few cents for each call leg to a phone number, taken from the Sent balance. Sent refuses the call with `insufficient_balance` when the balance is zero or below.
-
-**Why did the confirmation text fail in my browser test?**
-
-The browser call goes out as the voice number of the agent, so the app sees that number as the caller and sends the text to it. A voice number cannot receive texts, and Sent reports a routing error. The booking itself is saved. A caller on a real phone gets the text on their own number.
+The voice number has a callback URL, Sent asks it what to do with the call, and the address is dead or slow. The Browser call check in `doctor` and on the readiness card names the number. Bind a number without a callback URL, or remove the callback URL in the Sent dashboard.
 
 **Does it record calls?**
 
@@ -546,11 +430,7 @@ No. Sent cannot record a call that an agent answers, and the app stores only the
 
 **Can two instances run together?**
 
-In always on mode, not yet: one instance holds the connection, and the in-process call limit is per instance. In serverless mode, yes. Every call is its own connection and any instance can take it. The active call count reads the call log, so every instance reports the same number. The replay guard for handshakes, the login lockout and the limit on browser call tokens live in the memory of one instance, so across instances they are a best effort. The call log also refuses a second call under a session id that already ran.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Not in always on mode: one instance holds the connection, and the call limit is per instance. In serverless mode yes, since every call is its own connection. The active call count reads the call log, so every instance reports the same number. The handshake replay guard, the login lockout and the browser token limit live in the memory of one instance, so across instances they are a best effort. The call log also refuses a second call under a session id that already ran. Calls that start in the same second carry the same handshake signature, so the guard lets one signature through up to `MAX_CONCURRENT_CALLS` times in the two seconds after its first use, and once after that.
 
 ## License
 

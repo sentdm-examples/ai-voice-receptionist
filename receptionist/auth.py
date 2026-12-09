@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import time
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 from fastapi import Request, Response
 
@@ -15,6 +16,7 @@ SESSION_COOKIE = "receptionist_admin_session"
 SESSION_SECONDS = 12 * 60 * 60
 MAX_FAILURES = 5
 FAILURE_WINDOW_SECONDS = 5 * 60
+MAX_EXPIRY_DIGITS = 12
 
 
 def client_address(request: Request, proxy_hops: int) -> str:
@@ -32,6 +34,20 @@ def is_secure(request: Request, proxy_hops: int) -> bool:
     if not proxy_hops:
         return False
     return request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
+
+
+def is_same_origin(request: Request) -> bool:
+    """True when the request has no Origin header, or an Origin whose host is the host that was asked for. A browser
+    sends Origin on a cross-site POST, so a page on another site cannot act with the cookie of the admin."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    host = request.headers.get("host", "").lower()
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return bool(host) and parts.scheme in ("http", "https") and parts.netloc.lower() == host
 
 
 class AdminAuth:
@@ -66,7 +82,7 @@ class AdminAuth:
         if not self.required:
             return True
         expires, _, signature = (request.cookies.get(SESSION_COOKIE) or "").partition(".")
-        if not expires.isdigit() or not signature:
+        if not (expires.isascii() and expires.isdigit() and len(expires) <= MAX_EXPIRY_DIGITS) or not signature:
             return False
         return int(expires) > self._clock() and hmac.compare_digest(signature.encode(), self._sign(expires).encode())
 

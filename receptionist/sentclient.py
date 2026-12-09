@@ -41,6 +41,12 @@ class AgentSpec:
     front_desk: str | None = None
     websocket_url: str | None = None
     dial_in: bool = False
+    on_call: str | None = None
+
+    @property
+    def targets(self) -> list[str]:
+        """The numbers the agent may transfer to: the front desk, and the on-call number of the tenant line."""
+        return list(dict.fromkeys(number for number in (self.front_desk, self.on_call) if number))
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,14 @@ class SmsMarket:
     active_numbers: int
 
 
+@dataclass(frozen=True)
+class TemplateInfo:
+    id: str
+    name: str
+    status: str
+    created_at: float = 0.0
+
+
 class SmsGateway(Protocol):
     def send(self, request: SendRequest) -> str: ...
 
@@ -135,6 +149,10 @@ class SentAdmin(Protocol):
     def sms_markets(self) -> list[SmsMarket]: ...
 
     def create_template(self, definition: dict[str, Any]) -> str: ...
+
+    def find_templates(self, name: str) -> list[TemplateInfo]: ...
+
+    def submit_template(self, template_id: str, definition: dict[str, Any]) -> str: ...
 
 
 def pick_template(candidates: Sequence[str], statuses: dict[str, str] | None) -> str:
@@ -203,13 +221,12 @@ def agent_body(spec: AgentSpec) -> dict[str, Any]:
         "name": spec.name,
         "session_type": "text",
         "speech": {"setting": "standard", "voice": spec.voice, "language": spec.language},
-        "tools": ["hangup", "transfer"] if spec.front_desk else ["hangup"],
+        "tools": ["hangup", "transfer"] if spec.targets else ["hangup"],
         "limits": {"max_call_seconds": spec.max_call_seconds, "max_concurrent_calls": spec.max_concurrent_calls},
     }
-    if spec.front_desk:
-        party = {"kind": "number", "value": spec.front_desk}
-        body["transfer_targets"] = [party]
-        body["fallback"] = party
+    if spec.targets:
+        body["transfer_targets"] = [{"kind": "number", "value": number} for number in spec.targets]
+        body["fallback"] = {"kind": "number", "value": spec.on_call or spec.targets[0]}
     if spec.websocket_url:
         body["websocket_url"] = spec.websocket_url
     return body
@@ -275,6 +292,29 @@ class SentClient:
         response = self._sdk().templates.create(**definition)
         return (response.data.status if response.data else None) or "unknown"
 
+    def find_templates(self, name: str) -> list[TemplateInfo]:
+        found: list[TemplateInfo] = []
+        for index, template in enumerate(self._sdk().templates.list(page_size=PAGE_SIZE, search=name)):
+            if index >= MAX_TEMPLATES:
+                break
+            if template.name == name and template.id:
+                created = template.created_at.timestamp() if template.created_at else 0.0
+                found.append(TemplateInfo(template.id, name, template.status or "", created))
+        return found
+
+    def submit_template(self, template_id: str, definition: dict[str, Any]) -> str:
+        response = self._sdk().templates.update(
+            template_id,
+            name=definition["name"],
+            category=definition["category"],
+            language=definition["language"],
+            definition=definition["definition"],
+            submit_for_review=True,
+        )
+        with self._lock:
+            self._templates = {}
+        return (response.data.status if response.data else None) or "unknown"
+
     def account_name(self) -> str:
         data = self._sdk().me.retrieve().data
         return (data.name if data else None) or "your account"
@@ -301,7 +341,7 @@ class SentClient:
     def update_agent(self, agent_id: str, spec: AgentSpec, sandbox: bool = False) -> AgentInfo:
         body = agent_body(spec)
         body.pop("session_type")
-        if not spec.front_desk:
+        if not spec.targets:
             body["transfer_targets"] = None
             body["fallback"] = None
         if spec.dial_in:

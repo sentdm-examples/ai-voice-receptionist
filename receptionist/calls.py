@@ -66,31 +66,55 @@ class CallManager:
     def active(self) -> int:
         return sum(1 for conversation, _ in self._calls.values() if conversation is not None)
 
+    def fallback(self) -> tuple[str | None, str]:
+        """Where a call goes when the assistant cannot carry on, and what to call it. The tenant line sends it to
+        the on-call team, because a failure can come at any hour and a caller may be in danger."""
+        settings = self.settings
+        if settings.on_call_number:
+            return settings.on_call_number, "the on-call team"
+        return settings.front_desk_number or None, "the front desk"
+
+    def text_recipient(self, caller: str | None, called: str | None) -> str:
+        """The number that ticket texts go to instead of the caller ID, or an empty string for the caller ID. A call
+        from the admin page has the voice number as caller ID, and that number cannot receive texts, so when the
+        caller ID is the number that was called and the operator set BROWSER_CALL_TEXT_NUMBER, the texts go there.
+        Only the settings and the two numbers Sent reported decide this. A hidden caller ID gets no text."""
+        if caller and caller == called:
+            return self.settings.browser_call_text_number
+        return ""
+
     def limits(self) -> Limits:
+        number, name = self.fallback()
         return Limits(
             max_turns=self.settings.max_turns,
             max_call_seconds=self.settings.conversation_limit_seconds,
             max_utterance_chars=self.settings.max_utterance_chars,
             silence_seconds=self.settings.silence_seconds,
             filler_seconds=self.settings.filler_seconds,
-            front_desk=self.settings.front_desk_number or None,
+            front_desk=number,
+            fallback_name=name,
             business_name=self.settings.business_name,
         )
 
+    def prompt(self, context: CallContext) -> str:
+        settings = self.settings
+        return render_prompt(
+            business_name=settings.business_name,
+            schedule=self.schedule,
+            now=self.clock.now(),
+            caller=context.caller,
+            rules=settings.triage_rules,
+            has_front_desk=bool(settings.front_desk_number),
+            has_on_call=bool(settings.on_call_number),
+        )
+
     def build(self, ctx: CallContext, port: SpeechPort, recorder: Recorder | None = None) -> Conversation:
-        has_front_desk = bool(self.settings.front_desk_number)
         return Conversation(
             ctx=ctx,
             port=port,
             llm=self.llm,
             tools=self.toolbox,
-            prompt=lambda context: render_prompt(
-                business_name=self.settings.business_name,
-                schedule=self.schedule,
-                now=self.clock.now(),
-                caller=context.caller,
-                has_front_desk=has_front_desk,
-            ),
+            prompt=self.prompt,
             greeting=self.settings.greeting_text(),
             limits=self.limits(),
             clock=self.clock,
@@ -111,17 +135,19 @@ class CallManager:
             await self._turn_away(port, info)
             return
         conversation = self.build(
-            CallContext(call_id=info.call_id, caller=caller), port, DbRecorder(self.call_log, info.call_id)
+            CallContext(call_id=info.call_id, caller=caller, text_phone=self.text_recipient(caller, info.to_number)),
+            port,
+            DbRecorder(self.call_log, info.call_id),
         )
         self._calls[info.session_id] = (conversation, info)
         await conversation.start()
 
     async def _turn_away(self, port: SpeechPort, info: SessionInfo) -> None:
         log.warning("Call %s turned away: %s calls are already active.", info.call_id, self.active)
-        front_desk = self.settings.front_desk_number
+        front_desk, name = self.fallback()
         try:
             if front_desk:
-                await self._announce(port, info, f"{BUSY_LINE} Let me put you through to the front desk.")
+                await self._announce(port, info, f"{BUSY_LINE} Let me put you through to {name}.")
                 if await port.transfer(front_desk):
                     return
             else:

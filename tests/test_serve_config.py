@@ -23,10 +23,11 @@ from .conftest import make_settings
 from .dialer import SIGNING_SECRET
 
 POSTGRES = "postgresql://user:pass@db.example.com:5432/app?sslmode=require"
+PASSWORD = "a long enough password"
 
 
 def settings(**values: Any) -> Settings:
-    return Settings(_env_file=None, **values)
+    return Settings(_env_file=None, **{"admin_password": PASSWORD, **values})
 
 
 def test_connect_is_the_default_mode() -> None:
@@ -37,6 +38,7 @@ def test_connect_is_the_default_mode() -> None:
 
 
 def test_the_mode_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     monkeypatch.setenv("VOICE_MODE", " Serve ")
     assert load_settings().serving
 
@@ -95,6 +97,7 @@ def test_the_call_limit_of_a_dialled_agent_stays_under_a_hobby_function() -> Non
 
 
 def test_a_call_limit_that_was_set_is_kept_in_serve_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     monkeypatch.setenv("VOICE_MODE", "serve")
     monkeypatch.setenv("MAX_CALL_SECONDS", "780")
     config = load_settings()
@@ -145,6 +148,7 @@ def test_the_database_comes_from_the_first_variable_that_is_set(monkeypatch: pyt
 
 
 def test_vercel_without_postgres_is_refused_with_the_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     monkeypatch.setenv("VERCEL", "1")
     with pytest.raises(ConfigError) as refusal:
         load_settings()
@@ -162,16 +166,16 @@ def test_the_known_hosts_come_from_the_public_address_and_the_vercel_variables()
     assert settings().known_hosts == []
     config = settings(
         public_base_url="https://Calls.Example.com/",
-        vercel_project_production_url="clinic.vercel.app",
-        vercel_url="clinic-abc123.vercel.app",
-        vercel_branch_url="clinic-git-main.vercel.app",
+        vercel_project_production_url="harbor.vercel.app",
+        vercel_url="harbor-abc123.vercel.app",
+        vercel_branch_url="harbor-git-main.vercel.app",
     )
     assert config.public_base_url == "https://Calls.Example.com"
     assert config.known_hosts == [
         "calls.example.com",
-        "clinic.vercel.app",
-        "clinic-abc123.vercel.app",
-        "clinic-git-main.vercel.app",
+        "harbor.vercel.app",
+        "harbor-abc123.vercel.app",
+        "harbor-git-main.vercel.app",
     ]
 
 
@@ -206,6 +210,7 @@ def test_force_serve_mode_only_acts_on_vercel_and_never_overrides(monkeypatch: p
 def test_the_vercel_entry_serves_in_serve_mode_without_opening_a_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("POSTGRES_URL", POSTGRES)
     monkeypatch.setenv("SENT_VOICE_AGENT_ID", "agent_1")
@@ -279,7 +284,11 @@ def test_the_vercel_files_point_at_the_entry_point_and_the_data_files_that_exist
     assert "build_app" in (ROOT / "app.py").read_text()
     assert function["maxDuration"] == "max"
     includes = function["includeFiles"].strip("{}").split(",")
-    assert includes == ["receptionist/static/**", "receptionist/templates/*.json", "receptionist/prompt.txt"]
+    assert includes == [
+        "receptionist/static/**",
+        "receptionist/templates/*.json",
+        "receptionist/prompt.txt",
+    ]
     for pattern in includes:
         assert list(ROOT.glob(pattern)), pattern
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())

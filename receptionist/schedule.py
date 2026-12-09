@@ -3,10 +3,9 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-UNIT_MINUTES = 5
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTH_NAMES = (
     "January",
@@ -24,30 +23,21 @@ MONTH_NAMES = (
 )
 DAY_KEYS = {name[:3].lower(): index for index, name in enumerate(DAY_NAMES)}
 TIME_PART = re.compile(r"^(\d{1,2}):(\d{2})$")
-SERVICE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9 '&/\-]{1,39}$")
+CATEGORY_LABEL = re.compile(r"^[A-Za-z][A-Za-z0-9 ,'&/\-]{1,59}$")
+URGENCIES = ("emergency", "urgent", "routine")
+ACTIONS = ("transfer", "alert", "next_day")
+MAX_TRIAGE_RULES = 40
 
 Windows = dict[int, tuple[tuple[int, int], ...]]
 
 
 class RuleViolation(Exception):
-    """A booking rule refused a request. The message is plain text that is safe to read to a caller."""
+    """A rule refused a request. The message is plain text that is safe to read to a caller."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-@dataclass(frozen=True)
-class Service:
-    name: str
-    minutes: int
-
-
-@dataclass(frozen=True)
-class Slot:
-    start: datetime
-    end: datetime
 
 
 def format_clock(minutes: int) -> str:
@@ -134,27 +124,72 @@ def parse_hours(text: str) -> Windows:
     return windows
 
 
-def parse_services(text: str) -> tuple[Service, ...]:
-    """Parses `Checkup and cleaning:60, Filling:45` into services with a length in minutes."""
-    services: list[Service] = []
-    for entry in (part.strip() for part in text.split(",")):
+@dataclass(frozen=True)
+class TriageRule:
+    """One category of maintenance problem, how urgent it is and what happens when a caller reports it."""
+
+    category: str
+    urgency: str
+    action: str
+
+
+def normalize_label(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def parse_triage_rules(text: str) -> tuple[TriageRule, ...]:
+    """Parses `Active flooding:emergency:transfer; Pests:routine:next_day` into triage rules.
+
+    Each entry is a category label, an urgency (emergency, urgent or routine) and an action (transfer, alert or
+    next_day). An emergency always transfers, because a safety answer of yes forces an emergency that transfers.
+    """
+    rules: list[TriageRule] = []
+    for entry in (part.strip() for part in text.split(";")):
         if not entry:
             continue
-        name, _, minutes_text = entry.rpartition(":")
-        name = name.strip()
-        if not name or not minutes_text.strip().isdigit():
-            raise ValueError(f"'{entry}' is not a service. Write it as Name:minutes, for example Filling:45.")
-        if not SERVICE_NAME.match(name):
-            raise ValueError(f"The service name '{name}' must be 2 to 40 characters and start with a letter.")
-        minutes = int(minutes_text)
-        if minutes < UNIT_MINUTES or minutes > 480 or minutes % UNIT_MINUTES:
-            raise ValueError(f"The length of '{name}' must be a multiple of {UNIT_MINUTES} between 5 and 480 minutes.")
-        if any(existing.name.lower() == name.lower() for existing in services):
-            raise ValueError(f"The service '{name}' is listed twice.")
-        services.append(Service(name, minutes))
-    if not services:
-        raise ValueError("No services are set. Write them as Checkup and cleaning:60, Filling:45.")
-    return tuple(services)
+        parts = [piece.strip() for piece in entry.rsplit(":", 2)]
+        if len(parts) != 3 or not all(parts):
+            raise ValueError(
+                f"'{entry}' is not a triage rule. Write it as Category label:urgency:action, "
+                "for example Pests:routine:next_day."
+            )
+        label, urgency, action = parts[0], parts[1].lower(), parts[2].lower()
+        if not CATEGORY_LABEL.match(label):
+            raise ValueError(
+                f"The category label '{label}' in '{entry}' must be 2 to 60 characters and start with a letter."
+            )
+        if urgency not in URGENCIES:
+            raise ValueError(f"'{parts[1]}' in '{entry}' is not an urgency. Use {', '.join(URGENCIES)}.")
+        if action not in ACTIONS:
+            raise ValueError(f"'{parts[2]}' in '{entry}' is not an action. Use {', '.join(ACTIONS)}.")
+        if urgency == "emergency" and action != "transfer":
+            raise ValueError(f"'{entry}' is an emergency, and an emergency has to use the action transfer.")
+        if any(normalize_label(existing.category) == normalize_label(label) for existing in rules):
+            raise ValueError(f"The category '{label}' is listed twice.")
+        rules.append(TriageRule(" ".join(label.split()), urgency, action))
+    if not rules:
+        raise ValueError(
+            "No triage rules are set. Write them as Active flooding:emergency:transfer; Pests:routine:next_day."
+        )
+    if len(rules) > MAX_TRIAGE_RULES:
+        raise ValueError(f"There are {len(rules)} triage rules, and the most allowed is {MAX_TRIAGE_RULES}.")
+    return tuple(rules)
+
+
+def category_list(rules: tuple[TriageRule, ...]) -> str:
+    return "The categories are " + "; ".join(rule.category for rule in rules) + "."
+
+
+def find_rule(rules: tuple[TriageRule, ...], text: str) -> TriageRule:
+    """The rule whose category label the model gave. The match ignores case and extra spaces and nothing else."""
+    wanted = normalize_label(text)
+    for rule in rules:
+        if normalize_label(rule.category) == wanted:
+            return rule
+    raise RuleViolation(
+        "unknown_category",
+        f"'{text}' is not one of the categories. {category_list(rules)} Pick the closest one, exactly as written.",
+    )
 
 
 def parse_dates(text: str) -> frozenset[date]:
@@ -170,72 +205,21 @@ def parse_dates(text: str) -> frozenset[date]:
 
 
 class Schedule:
-    """Opening hours, services and booking limits. Pure functions of the inputs, so every rule is testable."""
+    """The opening hours of the office. Pure functions of the inputs, so every rule is testable."""
 
-    def __init__(
-        self,
-        *,
-        timezone: str,
-        windows: Windows,
-        services: tuple[Service, ...],
-        closed_dates: frozenset[date] = frozenset(),
-        slot_minutes: int = 30,
-        min_notice_minutes: int = 120,
-        max_booking_days: int = 60,
-    ) -> None:
+    def __init__(self, *, timezone: str, windows: Windows, closed_dates: frozenset[date] = frozenset()) -> None:
         try:
             self.tz = ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError(f"'{timezone}' is not a time zone name. Use a name such as America/New_York.") from None
         self.windows = windows
-        self.services = services
         self.closed_dates = closed_dates
-        self.slot_minutes = slot_minutes
-        self.min_notice = timedelta(minutes=min_notice_minutes)
-        self.max_booking_days = max_booking_days
 
     def local(self, moment: datetime) -> datetime:
         return moment.astimezone(self.tz)
 
     def today(self, now: datetime) -> date:
         return self.local(now).date()
-
-    def last_day(self, now: datetime) -> date:
-        return self.today(now) + timedelta(days=self.max_booking_days)
-
-    def find_service(self, text: str) -> Service:
-        wanted = " ".join(text.lower().split())
-        if not wanted:
-            raise RuleViolation("unknown_service", f"Say which service the caller wants. {self.service_list()}")
-        for service in self.services:
-            if service.name.lower() == wanted:
-                return service
-        tokens = [token for token in re.split(r"[^a-z0-9]+", wanted) if token]
-        matches = [
-            service
-            for service in self.services
-            if tokens
-            and all(
-                any(word.startswith(token) for word in re.split(r"[^a-z0-9]+", service.name.lower()))
-                for token in tokens
-            )
-        ]
-        if len(matches) == 1:
-            return matches[0]
-        if matches:
-            names = ", ".join(service.name for service in matches)
-            raise RuleViolation("unknown_service", f"'{text}' fits more than one service: {names}. Ask which one.")
-        raise RuleViolation("unknown_service", f"There is no service called '{text}'. {self.service_list()}")
-
-    def service_list(self) -> str:
-        return "The services are " + ", ".join(f"{s.name} ({s.minutes} minutes)" for s in self.services) + "."
-
-    def _at(self, day: date, minute: int, *, strict: bool) -> datetime | None:
-        naive = datetime.combine(day, time()) + timedelta(minutes=minute)
-        moment = naive.replace(tzinfo=self.tz).astimezone(UTC)
-        if strict and moment.astimezone(self.tz).replace(tzinfo=None) != naive:
-            return None
-        return moment
 
     def closed_reason(self, day: date) -> str | None:
         if day in self.closed_dates:
@@ -244,11 +228,13 @@ class Schedule:
             return f"We are closed on {DAY_NAMES[day.weekday()]}s."
         return None
 
-    def window_text(self, day: date) -> str:
-        windows = self.windows.get(day.weekday(), ())
-        if not windows:
-            return "closed"
-        return " and ".join(f"{format_clock(a)} to {format_clock(b)}" for a, b in windows)
+    def is_open(self, now: datetime) -> bool:
+        """Whether the office is open at `now`: not a closed date, and inside a window of that weekday."""
+        local = self.local(now)
+        if self.closed_reason(local.date()):
+            return False
+        minute = local.hour * 60 + local.minute
+        return any(opens <= minute < closes for opens, closes in self.windows.get(local.weekday(), ()))
 
     def hours_summary(self) -> str:
         lines = []
@@ -257,51 +243,3 @@ class Schedule:
             text = " and ".join(f"{format_clock(a)} to {format_clock(b)}" for a, b in windows) if windows else "closed"
             lines.append(f"{name}: {text}")
         return "; ".join(lines)
-
-    def day_slots(self, day: date, service: Service) -> list[Slot]:
-        """Every start time on `day` that fits the hours, the slot grid and the daylight saving rules."""
-        if self.closed_reason(day):
-            return []
-        slots: list[Slot] = []
-        for opens, closes in self.windows[day.weekday()]:
-            close = self._at(day, closes, strict=False)
-            assert close is not None
-            minute = opens
-            while minute < closes:
-                start = self._at(day, minute, strict=True)
-                if start is not None:
-                    end = start + timedelta(minutes=service.minutes)
-                    if end <= close:
-                        slots.append(Slot(start, end))
-                minute += self.slot_minutes
-        return slots
-
-    def check_bookable(self, start: datetime, service: Service, now: datetime) -> None:
-        local = self.local(start)
-        day = local.date()
-        reason = self.closed_reason(day)
-        if reason:
-            raise RuleViolation("closed", reason)
-        if start not in {slot.start for slot in self.day_slots(day, service)}:
-            minute = local.hour * 60 + local.minute
-            inside = any(a <= minute and minute + service.minutes <= b for a, b in self.windows[day.weekday()])
-            if inside and not (local.second or local.microsecond):
-                raise RuleViolation(
-                    "off_grid",
-                    f"Appointments start every {self.slot_minutes} minutes from opening time. "
-                    "Offer one of the times from find_slots.",
-                )
-            raise RuleViolation(
-                "outside_hours",
-                f"{DAY_NAMES[day.weekday()]} hours are {self.window_text(day)}, and {service.name} takes "
-                f"{service.minutes} minutes, so it has to start and finish inside those hours.",
-            )
-        if start < now + self.min_notice:
-            hours, rest = divmod(int(self.min_notice.total_seconds() // 60), 60)
-            notice = f"{hours} hours" if hours and not rest else f"{int(self.min_notice.total_seconds() // 60)} minutes"
-            raise RuleViolation("too_soon", f"That time is too soon. Appointments need at least {notice} notice.")
-        if day > self.last_day(now):
-            raise RuleViolation(
-                "too_far",
-                f"We only book {self.max_booking_days} days ahead, up to {format_date_spoken(self.last_day(now))}.",
-            )

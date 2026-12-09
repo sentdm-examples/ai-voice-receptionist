@@ -1,5 +1,5 @@
 {
-  "name": "appointment_confirmation_voice",
+  "name": "work_order_confirmation",
   "category": "UTILITY",
   "language": "en_US",
   "submit_for_review": true,
@@ -7,15 +7,15 @@
     "body": {
       "multiChannel": {
         "type": "text",
-        "template": "Hi {{0:variable}}, your appointment at {{1:variable}} is confirmed for {{2:variable}} at {{3:variable}}. Service: {{4:variable}}. Call us if you need to change it.",
+        "template": "Hi {{0:variable}}, {{1:variable}} logged your maintenance request {{2:variable}} for unit {{3:variable}}. {{4:variable}} Keep this ticket number if you call the office.",
         "variables": [
           {
             "id": 0,
-            "name": "customer_name",
+            "name": "tenant_name",
             "type": "variable",
             "props": {
               "variableType": "text",
-              "sample": "Emily"
+              "sample": "Maria"
             }
           },
           {
@@ -24,34 +24,34 @@
             "type": "variable",
             "props": {
               "variableType": "text",
-              "sample": "Maple Street Dental"
+              "sample": "Cedar Court Apartments"
             }
           },
           {
             "id": 2,
-            "name": "appointment_date",
+            "name": "ticket_number",
             "type": "variable",
             "props": {
               "variableType": "text",
-              "sample": "Nov 28, 2026"
+              "sample": "WO-1042"
             }
           },
           {
             "id": 3,
-            "name": "appointment_time",
+            "name": "unit",
             "type": "variable",
             "props": {
               "variableType": "text",
-              "sample": "11:00 AM"
+              "sample": "4B"
             }
           },
           {
             "id": 4,
-            "name": "service_name",
+            "name": "next_step",
             "type": "variable",
             "props": {
               "variableType": "text",
-              "sample": "Checkup and cleaning"
+              "sample": "The office will follow up on the next business day."
             }
           }
         ]

@@ -42,16 +42,19 @@ def _configure_sqlite(engine: Engine) -> None:
 
 
 def make_engine(url: str, *, serverless: bool = False) -> Engine:
+    """Every engine hides the bound parameters, so a logged database error names the statement and never the phone
+    numbers, names and descriptions in it."""
     parsed = make_url(url)
     if parsed.get_backend_name() != "sqlite":
         if not serverless:
-            return create_engine(url, pool_pre_ping=True)
+            return create_engine(url, pool_pre_ping=True, hide_parameters=True)
         # A function instance may be frozen for minutes and thawed with dead sockets, so connections are few, tested
         # before use and recycled. Prepared statements are off because a transaction pooler such as the one in
         # front of Neon can hand the next statement to another backend.
         return create_engine(
             url,
             pool_pre_ping=True,
+            hide_parameters=True,
             pool_size=SERVERLESS_POOL_SIZE,
             max_overflow=SERVERLESS_OVERFLOW,
             pool_recycle=SERVERLESS_RECYCLE_SECONDS,
@@ -59,28 +62,53 @@ def make_engine(url: str, *, serverless: bool = False) -> Engine:
         )
 
     if _is_memory(parsed.database):
-        engine = create_engine(url, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        engine = create_engine(
+            url, connect_args={"check_same_thread": False}, poolclass=StaticPool, hide_parameters=True
+        )
     else:
         assert parsed.database is not None
         Path(parsed.database).expanduser().parent.mkdir(parents=True, exist_ok=True)
-        engine = create_engine(url, connect_args={"check_same_thread": False})
+        engine = create_engine(url, connect_args={"check_same_thread": False}, hide_parameters=True)
     _configure_sqlite(engine)
     return engine
 
 
-def create_schema(connection: Connection) -> None:
-    """Creates the missing tables. On Postgres, instances that start together take turns instead of racing.
+# Columns that a later version added to a table that an earlier version already made. `create_all` never alters a
+# table, so each one is added here to a database that lacks it. Every definition is valid on SQLite and on Postgres.
+ADDED_COLUMNS = (("work_orders", "text_phone", "VARCHAR(20) NOT NULL DEFAULT ''"),)
 
-    The lock is a transaction lock, so it also works through a transaction pooler, and it is released with the
-    commit that makes the tables visible. A schema that is already complete costs one catalog query and no lock.
+
+def _missing_columns(connection: Connection) -> list[tuple[str, str, str]]:
+    inspector = inspect(connection)
+    tables = set(inspector.get_table_names())
+    return [
+        (table, column, definition)
+        for table, column, definition in ADDED_COLUMNS
+        if table in tables and column not in {found["name"] for found in inspector.get_columns(table)}
+    ]
+
+
+def _add_missing_columns(connection: Connection) -> None:
+    for table, column, definition in _missing_columns(connection):
+        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+
+
+def create_schema(connection: Connection) -> None:
+    """Creates the missing tables and adds the missing columns. On Postgres, instances that start together take
+    turns instead of racing.
+
+    The lock is a transaction lock, so it works through a transaction pooler. A complete schema costs two catalog
+    queries and no lock.
     """
     if connection.dialect.name != "postgresql":
         Base.metadata.create_all(connection)
+        _add_missing_columns(connection)
         return
-    if set(Base.metadata.tables) <= set(inspect(connection).get_table_names()):
+    if set(Base.metadata.tables) <= set(inspect(connection).get_table_names()) and not _missing_columns(connection):
         return
     connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SCHEMA_LOCK_KEY})
     Base.metadata.create_all(connection)
+    _add_missing_columns(connection)
 
 
 class Database:

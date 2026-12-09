@@ -13,13 +13,14 @@ from urllib.parse import urlsplit
 
 from sentdm_voice_agents import frames
 
-from .verify import TOLERANCE_SECONDS, Delivery, HeaderError, check_timestamp, signature_matches
+from .verify import TOLERANCE_SECONDS, Delivery, HeaderError, check_timestamp, matching_signature
 
 SUBPROTOCOL = frames.SUBPROTOCOL
 VOICE_PATH = "/voice/ws"
 MAX_URL_LENGTH = 2048
 REMEMBERED_EVENTS = 2048
 REMEMBER_SECONDS = 2 * TOLERANCE_SECONDS
+BURST_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,11 @@ class Refusal:
 
 
 class ReplayGuard:
-    """Remembers the event ids that were accepted, so a captured handshake cannot be played again.
+    """Remembers the signatures that were accepted, so a captured handshake cannot be played again.
+
+    The signature covers only the agent id and the timestamp, which has a resolution of one second, so two real calls
+    that start in the same second carry the same signature. `burst` is how many uses a key gets in the first
+    `burst_seconds` after its first use. After that window the key is used up for as long as it is remembered.
 
     The set lives in one process and is bounded, so it is a best effort across serverless instances. The call log
     adds a second check on the session id, which every instance reads.
@@ -47,22 +52,27 @@ class ReplayGuard:
         self.size = size
         self.keep = keep_seconds
         self._clock = clock
-        self._seen: OrderedDict[str, float] = OrderedDict()
+        self._seen: OrderedDict[str, tuple[float, int]] = OrderedDict()
         self._lock = threading.Lock()
 
-    def claim(self, event_id: str) -> bool:
-        """Takes the id. False when it was taken before and is still remembered."""
+    def claim(self, key: str, *, burst: int = 1, burst_seconds: float = BURST_SECONDS) -> bool:
+        """Takes the key. False when it was taken before and is still remembered, beyond the burst allowance."""
         with self._lock:
             now = self._clock()
             while self._seen:
-                oldest, at = next(iter(self._seen.items()))
+                oldest, (at, _) = next(iter(self._seen.items()))
                 if now - at <= self.keep and len(self._seen) < self.size:
                     break
                 del self._seen[oldest]
-            if event_id in self._seen:
-                return False
-            self._seen[event_id] = now
-            return True
+            taken = self._seen.get(key)
+            if taken is None:
+                self._seen[key] = (now, 1)
+                return True
+            first, uses = taken
+            if uses < burst and now - first <= burst_seconds:
+                self._seen[key] = (first, uses + 1)
+                return True
+            return False
 
 
 def verify_handshake(
@@ -72,23 +82,29 @@ def verify_handshake(
     agent_id: str,
     guard: ReplayGuard,
     now: float | None = None,
+    burst: int = 1,
 ) -> Refusal | None:
-    """Checks the four X-Webhook headers that Sent signs a handshake with. None means the connection may go on."""
+    """Checks the three X-Webhook headers that Sent signs a handshake with. None means the connection may go on.
+
+    The replay guard keys on the signed id, the timestamp and the signature that matched, which are the values the
+    signature covers. The X-Webhook-Event-ID header is not signed, so it is not read: with it as the key, a captured
+    handshake could be played again under a new value. Real calls that start in the same second share a signature,
+    so a key allows `burst` uses (the call limit) in the first seconds after its first use and one use after that."""
     signed_id = headers.get("x-webhook-id")
-    event_id = headers.get("x-webhook-event-id")
     timestamp = headers.get("x-webhook-timestamp")
     signature = headers.get("x-webhook-signature")
-    if not (signed_id and event_id and timestamp and signature):
+    if not (signed_id and timestamp and signature):
         return Refusal(401, "missing_headers", "The signed handshake headers are missing.")
     try:
         check_timestamp(timestamp, time.time() if now is None else now)
     except HeaderError as error:
         return Refusal(401, error.code, error.message)
-    if not signature_matches(secret, Delivery(1, signed_id, event_id, timestamp, signature), b""):
+    matched = matching_signature(secret, Delivery(1, signed_id, timestamp, signature), b"")
+    if matched is None:
         return Refusal(401, "bad_signature", "The handshake signature is not valid.")
     if not hmac.compare_digest(signed_id.encode(), agent_id.encode()):
         return Refusal(401, "wrong_agent", "The handshake is signed for another agent.")
-    if not guard.claim(event_id):
+    if not guard.claim(f"{signed_id}.{timestamp}.{matched}", burst=burst):
         return Refusal(401, "replayed", "This handshake was already used.")
     return None
 

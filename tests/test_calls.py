@@ -12,9 +12,24 @@ from receptionist.calllog import CallEventData, call_event_from_document
 from receptionist.calls import SessionInfo
 from receptionist.models import Call
 
-from .conftest import CALLER, FRONT_DESK, OTHER, FakePort, World, call, say
+from .conftest import CALLER, FRONT_DESK, ON_CALL, OTHER, FakePort, World, call, say
 
 STARTED = datetime(2026, 12, 2, 15, 0, tzinfo=UTC)
+
+
+def issue(**overrides: Any) -> dict[str, Any]:
+    arguments: dict[str, Any] = {
+        "tenant_name": "Maria Lopez",
+        "unit": "4B",
+        "category": "Pests",
+        "description": "Ants in the kitchen",
+        "gas_smell": False,
+        "carbon_monoxide_alarm": False,
+        "water_near_outlets": False,
+        "fire_or_smoke": False,
+    }
+    arguments.update(overrides)
+    return arguments
 
 
 def info(session: str = "vs_1", call_id: str = "call_1", caller: str | None = CALLER) -> SessionInfo:
@@ -63,7 +78,7 @@ async def test_a_caller_that_is_not_a_phone_number_is_stored_as_unknown(world: W
 
 
 @pytest.mark.anyio
-async def test_ending_a_call_records_the_reason_and_frees_the_slot_in_the_count(world: World) -> None:
+async def test_ending_a_call_records_the_reason_and_frees_the_place_in_the_count(world: World) -> None:
     await world.state.manager.start(FakePort(), info())
     await world.state.manager.end("vs_1", "caller_hung_up", 42_000)
     record = stored(world)
@@ -117,43 +132,41 @@ async def test_ending_or_losing_an_unknown_session_does_nothing(world: World) ->
 
 @pytest.mark.anyio
 async def test_the_transcript_keeps_both_sides_and_the_tool_lines(world: World) -> None:
-    world.llm.push(call("find_slots", {"service": "Filling", "date": "2026-12-03"}), say("I have nine."))
+    world.llm.push(call("check_my_request"), say("There is nothing open."))
     port = FakePort()
     await world.state.manager.start(port, info())
-    await world.state.manager.hear("vs_1", "a filling on Thursday", False)
-    await until(lambda: "I have nine." in port.said)
+    await world.state.manager.hear("vs_1", "what happened to my request", False)
+    await until(lambda: "There is nothing open." in port.said)
     await world.state.manager.end("vs_1", "caller_hung_up")
     found = world.state.call_log.detail("call_1")
     assert found is not None
     record, turns, events = found
     assert [t.speaker for t in turns] == ["agent", "caller", "tool", "agent"]
-    assert turns[1].text == "a filling on Thursday"
-    assert turns[2].text.startswith(
-        'find_slots({"service": "Filling", "date": "2026-12-03"}) ok: Free times for Filling'
-    )
+    assert turns[1].text == "what happened to my request"
+    assert turns[2].text.startswith("check_my_request() ok: There are no maintenance requests")
     assert len(turns[2].text) <= 400
     assert record.turns == 1
     assert [e.event for e in events] == ["session.start", "session.end"]
 
 
 @pytest.mark.anyio
-async def test_a_successful_booking_sets_the_call_outcome(world: World) -> None:
-    world.llm.push(call("book_appointment", world.booking()), say("Booked."))
+async def test_a_logged_request_sets_the_call_outcome(world: World) -> None:
+    world.llm.push(call("report_issue", issue()), say("Logged."))
     port = FakePort()
     await world.state.manager.start(port, info())
-    await world.state.manager.hear("vs_1", "ten please, Emily Carter", False)
-    await until(lambda: "Booked." in port.said)
+    await world.state.manager.hear("vs_1", "ants in the kitchen, Maria Lopez in 4B", False)
+    await until(lambda: "Logged." in port.said)
     await world.state.manager.end("vs_1", "caller_hung_up")
-    assert stored(world).outcome == "booked"
+    assert stored(world).outcome == "reported"
 
 
 @pytest.mark.anyio
-async def test_a_failed_booking_leaves_the_outcome_empty(world: World) -> None:
-    world.llm.push(call("book_appointment", world.booking(date="2026-12-06")), say("We are closed on Sunday."))
+async def test_a_refused_request_leaves_the_outcome_empty(world: World) -> None:
+    world.llm.push(call("report_issue", issue(unit="!!")), say("I need a real unit number."))
     port = FakePort()
     await world.state.manager.start(port, info())
-    await world.state.manager.hear("vs_1", "Sunday please", False)
-    await until(lambda: "We are closed on Sunday." in port.said)
+    await world.state.manager.hear("vs_1", "unit bang bang", False)
+    await until(lambda: "I need a real unit number." in port.said)
     await world.state.manager.end("vs_1", "caller_hung_up")
     assert stored(world).outcome is None
 
@@ -190,7 +203,7 @@ async def test_a_call_that_cannot_be_saved_at_the_start_is_still_answered(
 
 @pytest.mark.anyio
 async def test_calls_over_the_limit_are_turned_away_with_a_transfer(make_world: Callable[..., World]) -> None:
-    world = make_world(max_concurrent_calls=2)
+    world = make_world(max_concurrent_calls=2, on_call_number="")
     ports = [FakePort() for _ in range(3)]
     for index, port in enumerate(ports):
         await world.state.manager.start(port, info(f"vs_{index}", f"call_{index}", f"+1415555010{index}"))
@@ -207,8 +220,8 @@ async def test_calls_over_the_limit_are_turned_away_with_a_transfer(make_world: 
 
 
 @pytest.mark.anyio
-async def test_a_turned_away_call_without_a_front_desk_gets_a_goodbye(make_world: Callable[..., World]) -> None:
-    world = make_world(max_concurrent_calls=1, front_desk_number="")
+async def test_a_turned_away_call_without_anyone_to_take_it_gets_a_goodbye(make_world: Callable[..., World]) -> None:
+    world = make_world(max_concurrent_calls=1, front_desk_number="", on_call_number="")
     await world.state.manager.start(FakePort(), info("vs_1", "call_1"))
     port = FakePort()
     await world.state.manager.start(port, info("vs_2", "call_2", OTHER))
@@ -226,7 +239,7 @@ async def test_a_failed_transfer_of_a_turned_away_call_ends_with_a_hangup(make_w
 
 
 @pytest.mark.anyio
-async def test_a_slot_frees_up_when_a_call_ends(make_world: Callable[..., World]) -> None:
+async def test_a_place_frees_up_when_a_call_ends(make_world: Callable[..., World]) -> None:
     world = make_world(max_concurrent_calls=1)
     await world.state.manager.start(FakePort(), info("vs_1", "call_1"))
     await world.state.manager.end("vs_1", "caller_hung_up")
@@ -248,13 +261,13 @@ async def test_shutting_down_ends_every_live_call(world: World) -> None:
 @pytest.mark.anyio
 async def test_each_call_keeps_its_own_context_and_history(world: World) -> None:
     ports = [FakePort(), FakePort()]
-    world.llm.push(say("Hello Emily's line."), say("Hello Liam's line."))
+    world.llm.push(say("Hello first line."), say("Hello second line."))
     await world.state.manager.start(ports[0], info("vs_1", "call_1", CALLER))
     await world.state.manager.start(ports[1], info("vs_2", "call_2", OTHER))
     await world.state.manager.hear("vs_1", "hi", False)
-    await until(lambda: "Hello Emily's line." in ports[0].said)
+    await until(lambda: "Hello first line." in ports[0].said)
     await world.state.manager.hear("vs_2", "hello", False)
-    await until(lambda: "Hello Liam's line." in ports[1].said)
+    await until(lambda: "Hello second line." in ports[1].said)
     assert "ends in 0100" in world.llm.requests[0].system
     assert "ends in 0111" in world.llm.requests[1].system
     assert world.llm.requests[1].messages[-1].text == "hello"
@@ -328,3 +341,13 @@ async def test_a_session_that_starts_after_the_webhook_keeps_the_later_status(wo
     assert (record.status, record.from_number, record.session_id) == ("completed", CALLER, "vs_1")
     with world.state.db.session() as session:
         assert len(list(session.scalars(select(Call)))) == 1
+
+
+@pytest.mark.anyio
+async def test_calls_over_the_limit_go_to_the_on_call_team_first(make_world: Callable[..., World]) -> None:
+    world = make_world(max_concurrent_calls=1)
+    await world.state.manager.start(FakePort(), info("vs_1", "call_1"))
+    port = FakePort()
+    await world.state.manager.start(port, info("vs_2", "call_2", OTHER))
+    assert port.said == ["We are very busy at the moment. Let me put you through to the on-call team."]
+    assert port.events[-1] == ("transfer", ON_CALL)

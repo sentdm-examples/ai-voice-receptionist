@@ -17,6 +17,16 @@ from .conftest import AGENT_ID, CALLER, FRONT_DESK, OTHER, World, call, say
 from .voice_server import VoiceServer, voice_server
 
 KEY = "sent-protocol-test-key"
+ISSUE = {
+    "tenant_name": "Maria Lopez",
+    "unit": "4B",
+    "category": "Pests",
+    "description": "Ants in the kitchen",
+    "gas_smell": False,
+    "carbon_monoxide_alarm": False,
+    "water_near_outlets": False,
+    "fire_or_smoke": False,
+}
 TOKEN_1 = "vsr_example_token_000000000000000001"
 TOKEN_2 = "vsr_example_token_000000000000000002"
 
@@ -63,12 +73,11 @@ async def test_the_agent_connects_as_documented(world: World) -> None:
 
 
 @pytest.mark.anyio
-async def test_a_scripted_call_plays_through_to_a_booking_and_a_text(world: World) -> None:
+async def test_a_scripted_call_plays_through_to_a_ticket_and_a_text(world: World) -> None:
     world.llm.push(
-        call("find_slots", {"service": "Checkup and cleaning", "date": "2026-12-03"}),
-        say("I have nine, nine thirty and ten. Which do you prefer?"),
-        call("book_appointment", world.booking(), text="One moment."),
-        say("You are booked for Thursday at ten, Emily. A text is on its way."),
+        say("Do you smell gas, hear an alarm, see water near outlets or see fire?"),
+        call("report_issue", ISSUE, text="One moment."),
+        say("Your ticket is W O 1 0 0 1. A text is on its way."),
         call("end_call", text="Thank you for calling. Goodbye."),
     )
     status = AgentStatus()
@@ -78,10 +87,10 @@ async def test_a_scripted_call_plays_through_to_a_booking_and_a_text(world: Worl
         await peer.start_session()
         greeting = await peer.expect("agent.say")
         assert greeting["session_id"] == "vs_1"
-        assert greeting["text"].startswith("Thank you for calling Maple Street Dental.")
-        await peer.said("vs_1", "I need a cleaning on Thursday")
-        assert "nine thirty" in (await peer.expect("agent.say"))["text"]
-        await peer.said("vs_1", "ten please, my name is Emily Carter")
+        assert greeting["text"].startswith("Thank you for calling Cedar Court Apartments.")
+        await peer.said("vs_1", "There are ants in my kitchen")
+        assert "smell gas" in (await peer.expect("agent.say"))["text"]
+        await peer.said("vs_1", "No to all. Maria Lopez in 4B, use this number")
         assert (await peer.expect("agent.say"))["text"] == "One moment."
         assert "A text is on its way" in (await peer.expect("agent.say"))["text"]
         await peer.said("vs_1", "no, that is all")
@@ -94,14 +103,13 @@ async def test_a_scripted_call_plays_through_to_a_booking_and_a_text(world: Worl
 
     assert status.state == "connected"
     state, reason, outcome, transcript = stored_call(world)
-    assert (state, reason, outcome) == ("completed", "agent_hung_up", "booked")
+    assert (state, reason, outcome) == ("completed", "agent_hung_up", "reported")
     assert transcript[0][0] == "agent"
-    assert ("caller", "I need a cleaning on Thursday") in transcript
+    assert ("caller", "There are ants in my kitchen") in transcript
     assert world.sms.requests[0].to == CALLER
-    appointment = world.state.appointments.find_active(CALLER)
-    assert appointment is not None
-    assert appointment.call_id == "call_1"
-    assert appointment.sms_status == "queued"
+    [order] = world.state.work_orders.find_open(CALLER)
+    assert order.call_id == "call_1"
+    assert order.sms_status == "queued"
     assert world.state.manager.active == 0
 
 
@@ -168,16 +176,16 @@ async def test_the_caller_hanging_up_ends_the_call_record(world: World) -> None:
 
 @pytest.mark.anyio
 async def test_a_correction_clears_queued_speech_and_is_answered(world: World) -> None:
-    world.llm.push(say("Which day for the filling?"), say("Which day for the cleaning?"))
+    world.llm.push(say("Which room is the sink in?"), say("Which room is the toilet in?"))
     async with voice_server() as server, serving(agent_for(world, server)):
         peer = await server.accept()
         await peer.ready()
         await peer.start_session()
         await peer.expect("agent.say")
-        await peer.said("vs_1", "a filling please")
+        await peer.said("vs_1", "the sink please")
         await peer.expect("agent.say")
-        await peer.said("vs_1", "a cleaning please", correction=True)
-        assert (await peer.expect("agent.say"))["text"] == "Which day for the cleaning?"
+        await peer.said("vs_1", "the toilet please", correction=True)
+        assert (await peer.expect("agent.say"))["text"] == "Which room is the toilet in?"
         assert peer.of_type("agent.clear")[0]["session_id"] == "vs_1"
 
 
@@ -203,7 +211,7 @@ async def test_a_hidden_caller_is_told_the_tools_need_a_number(world: World) -> 
         await peer.ready()
         await peer.start_session(caller=None)
         await peer.expect("agent.say")
-        await peer.said("vs_1", "book me an appointment")
+        await peer.said("vs_1", "my sink is clogged")
         await peer.expect("agent.say")
     assert "number is hidden" in world.llm.requests[0].system
     found = world.state.call_log.detail("call_1")
@@ -216,10 +224,10 @@ async def test_two_calls_on_one_connection_stay_separate(world: World) -> None:
     def reply(_system: str, messages: Sequence[Message]) -> Completion:
         last = messages[-1]
         if last.tool_results:
-            return say("Booked.")
-        if "ten" in last.text:
-            return call("book_appointment", world.booking(time="10:00", customer_name="Emily Carter"))
-        return call("book_appointment", world.booking(time="14:00", customer_name="Liam Walker"))
+            return say("Logged.")
+        if "ants" in last.text:
+            return call("report_issue", {**ISSUE, "unit": "4B", "tenant_name": "Maria Lopez"})
+        return call("report_issue", {**ISSUE, "unit": "7D", "tenant_name": "Liam Walker", "category": "Lockout"})
 
     world.llm.push(reply, reply, reply, reply)
     async with voice_server() as server, serving(agent_for(world, server)):
@@ -229,20 +237,18 @@ async def test_two_calls_on_one_connection_stay_separate(world: World) -> None:
         await peer.start_session("vs_2", "call_2", OTHER, token=TOKEN_2)
         greetings = {(await peer.expect("agent.say"))["session_id"] for _ in range(2)}
         assert greetings == {"vs_1", "vs_2"}
-        await peer.said("vs_1", "book at ten")
-        await peer.said("vs_2", "book at two")
+        await peer.said("vs_1", "I have ants")
+        await peer.said("vs_2", "I am locked out")
         done: set[str] = set()
         while len(done) < 2:
             frame = await peer.expect("agent.say")
-            if frame["text"] == "Booked.":
+            if frame["text"] == "Logged.":
                 done.add(frame["session_id"])
         assert done == {"vs_1", "vs_2"}
-    first = world.state.appointments.find_active(CALLER)
-    second = world.state.appointments.find_active(OTHER)
-    assert first is not None
-    assert second is not None
-    assert (first.customer_name, first.call_id) == ("Emily Carter", "call_1")
-    assert (second.customer_name, second.call_id) == ("Liam Walker", "call_2")
+    [first] = world.state.work_orders.find_open(CALLER)
+    [second] = world.state.work_orders.find_open(OTHER)
+    assert (first.tenant_name, first.unit, first.call_id) == ("Maria Lopez", "4B", "call_1")
+    assert (second.tenant_name, second.unit, second.call_id) == ("Liam Walker", "7D", "call_2")
 
 
 @pytest.mark.anyio

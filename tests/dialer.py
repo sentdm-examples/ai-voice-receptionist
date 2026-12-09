@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import itertools
 import json
 import time
 from collections.abc import AsyncIterator
@@ -21,6 +22,9 @@ TIMEOUT = 5.0
 SIGNING_KEY = b"serve-mode-test-key-0123456789ab"
 SIGNING_SECRET = "whsec_" + base64.b64encode(SIGNING_KEY).decode()
 AGENT_ID = "agent_9f2ab000-0000-4000-8000-000000000001"
+# Two handshakes in one second share a signature. Each default handshake gets a timestamp of its own, so a test that
+# counts replays is not mixed up with the burst that the guard allows for calls that start together.
+_offsets = itertools.count()
 
 
 def sign(agent_id: str, timestamp: str, key: bytes = SIGNING_KEY) -> str:
@@ -36,7 +40,7 @@ def handshake_headers(
     key: bytes = SIGNING_KEY,
     signature: str | None = None,
 ) -> dict[str, str]:
-    stamp = str(int(time.time()) if timestamp is None else timestamp)
+    stamp = str(int(time.time()) + next(_offsets) % 250 if timestamp is None else timestamp)
     return {
         "X-Webhook-ID": agent_id,
         "X-Webhook-Event-ID": event_id,

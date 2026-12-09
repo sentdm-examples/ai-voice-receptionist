@@ -25,6 +25,17 @@ SERVE = {"voice_mode": "serve", "sent_voice_signing_secret": SIGNING_SECRET}
 
 MakeWorld = Callable[..., World]
 
+ISSUE = {
+    "tenant_name": "Maria Lopez",
+    "unit": "4B",
+    "category": "Pests",
+    "description": "Ants in the kitchen",
+    "gas_smell": False,
+    "carbon_monoxide_alarm": False,
+    "water_near_outlets": False,
+    "fire_or_smoke": False,
+}
+
 
 @asynccontextmanager
 async def serving(world: World) -> AsyncIterator[tuple[FastAPI, int]]:
@@ -86,38 +97,52 @@ async def test_every_ping_gets_a_pong_with_the_same_timestamp(make_world: MakeWo
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("label", "headers"),
+    ("label", "make_headers"),
     [
-        ("bad signature", handshake_headers(signature="v1," + "AAAA" * 11)),
-        ("wrong key", handshake_headers(key=b"another-signing-key-0123456789ab")),
-        ("stale", handshake_headers(timestamp=int(time.time()) - 400)),
-        ("future", handshake_headers(timestamp=int(time.time()) + 400)),
-        ("another agent", handshake_headers(agent_id="agent_00000000-0000-4000-8000-000000000002")),
-        ("no signature", {k: v for k, v in handshake_headers().items() if k != "X-Webhook-Signature"}),
-        ("no headers", {}),
+        ("bad signature", lambda: handshake_headers(signature="v1," + "AAAA" * 11)),
+        ("wrong key", lambda: handshake_headers(key=b"another-signing-key-0123456789ab")),
+        ("stale", lambda: handshake_headers(timestamp=int(time.time()) - 400)),
+        ("future", lambda: handshake_headers(timestamp=int(time.time()) + 400)),
+        ("another agent", lambda: handshake_headers(agent_id="agent_00000000-0000-4000-8000-000000000002")),
+        ("no signature", lambda: {k: v for k, v in handshake_headers().items() if k != "X-Webhook-Signature"}),
+        ("no headers", dict),
     ],
 )
 async def test_a_handshake_that_fails_verification_gets_401_before_the_upgrade(
-    make_world: MakeWorld, label: str, headers: dict[str, str]
+    make_world: MakeWorld, label: str, make_headers: Callable[[], dict[str, str]]
 ) -> None:
     world = make_world(**SERVE)
     async with serving(world) as (_app, port):
-        assert await refused_with(port, headers) == 401, label
+        assert await refused_with(port, make_headers()) == 401, label
     assert world.state.call_log.list_calls() == []
 
 
 @pytest.mark.anyio
-async def test_a_replayed_event_id_is_refused(make_world: MakeWorld) -> None:
-    world = make_world(**SERVE)
+async def test_a_replayed_handshake_is_refused_even_under_another_event_id(make_world: MakeWorld) -> None:
+    world = make_world(**SERVE, max_concurrent_calls=1)
     async with serving(world) as (_app, port):
         headers = handshake_headers(event_id="vs_replay")
         async with dial(port, headers) as sent:
             await sent.send(type="ping", ts=1)
             await sent.expect("pong")
         assert await refused_with(port, headers) == 401
-        async with dial(port, handshake_headers(event_id="vs_other")) as sent:
+        assert await refused_with(port, {**headers, "X-Webhook-Event-ID": "vs_changed"}) == 401
+        assert await refused_with(port, {k: v for k, v in headers.items() if k != "X-Webhook-Event-ID"}) == 401
+        async with dial(port, handshake_headers()) as sent:
             await sent.send(type="ping", ts=2)
             await sent.expect("pong")
+
+
+@pytest.mark.anyio
+async def test_two_calls_that_start_in_the_same_second_both_connect(make_world: MakeWorld) -> None:
+    world = make_world(**SERVE)
+    async with serving(world) as (_app, port):
+        headers = handshake_headers()
+        async with dial(port, headers) as first, dial(port, headers) as second:
+            await first.send(type="ping", ts=1)
+            await first.expect("pong")
+            await second.send(type="ping", ts=2)
+            await second.expect("pong")
 
 
 @pytest.mark.anyio
@@ -138,13 +163,14 @@ async def test_the_route_does_not_exist_in_connect_mode(make_world: MakeWorld) -
 
 
 @pytest.mark.anyio
-async def test_a_full_call_books_texts_and_is_stored_like_a_call_in_connect_mode(make_world: MakeWorld) -> None:
+async def test_a_full_call_logs_a_ticket_texts_and_is_stored_like_a_call_in_connect_mode(
+    make_world: MakeWorld,
+) -> None:
     world = make_world(**SERVE)
     world.llm.push(
-        call("find_slots", {"service": "Checkup and cleaning", "date": "2026-12-03"}),
-        say("I have nine, nine thirty and ten. Which do you prefer?"),
-        call("book_appointment", world.booking(), text="One moment."),
-        say("You are booked for Thursday at ten, Emily. A text is on its way."),
+        say("Is there a gas smell, an alarm, water near outlets, or any fire or smoke?"),
+        call("report_issue", ISSUE, text="One moment."),
+        say("Your ticket is logged, Maria. A text is on its way."),
         call("end_call", text="Thank you for calling. Goodbye."),
     )
     async with serving(world) as (app, port), dial(port, handshake_headers(event_id="vs_1")) as sent:
@@ -152,13 +178,13 @@ async def test_a_full_call_books_texts_and_is_stored_like_a_call_in_connect_mode
         await sent.start_session()
         greeting = await sent.expect("agent.say")
         assert greeting["session_id"] == "vs_1"
-        assert greeting["text"].startswith("Thank you for calling Maple Street Dental.")
+        assert greeting["text"].startswith("Thank you for calling Cedar Court Apartments.")
         assert app.state.services.status.state == "serving"
         assert world.state.active_calls() == 1
 
-        await sent.said("vs_1", "I need a cleaning on Thursday")
-        assert "nine thirty" in (await sent.expect("agent.say"))["text"]
-        await sent.said("vs_1", "ten please, my name is Emily Carter")
+        await sent.said("vs_1", "There are ants in the kitchen of 4B")
+        assert "gas smell" in (await sent.expect("agent.say"))["text"]
+        await sent.said("vs_1", "no to all of that, my name is Maria Lopez")
         assert (await sent.expect("agent.say"))["text"] == "One moment."
         assert "A text is on its way" in (await sent.expect("agent.say"))["text"]
         await sent.said("vs_1", "no, that is all")
@@ -171,15 +197,15 @@ async def test_a_full_call_books_texts_and_is_stored_like_a_call_in_connect_mode
         await until(lambda: stored_call(world)[1] == "agent_hung_up")
 
     state, reason, outcome, transcript = stored_call(world)
-    assert (state, reason, outcome) == ("completed", "agent_hung_up", "booked")
+    assert (state, reason, outcome) == ("completed", "agent_hung_up", "reported")
     assert transcript[0] == ("agent", greeting["text"])
-    assert ("caller", "I need a cleaning on Thursday") in transcript
-    assert ("agent", "You are booked for Thursday at ten, Emily. A text is on its way.") in transcript
+    assert ("caller", "There are ants in the kitchen of 4B") in transcript
+    assert ("agent", "Your ticket is logged, Maria. A text is on its way.") in transcript
     assert len(world.sms.requests) == 1
     assert world.sms.requests[0].to == CALLER
-    appointment = world.state.appointments.find_active(CALLER)
-    assert appointment is not None
-    assert (appointment.call_id, appointment.sms_status) == ("call_1", "queued")
+    orders = world.state.work_orders.find_open(CALLER)
+    assert len(orders) == 1
+    assert (orders[0].call_id, orders[0].sms_status) == ("call_1", "queued")
     assert world.state.active_calls() == 0
     assert world.state.manager.active == 0
 

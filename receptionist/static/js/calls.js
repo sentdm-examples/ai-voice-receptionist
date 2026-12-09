@@ -1,6 +1,6 @@
 import { avatar } from './avatar.js';
 import { h, replace } from './dom.js';
-import { callIsBooking, callNeedsAttention, callStatusLabel, callStatusTone, formatDateTime, formatDuration, outcomeLabel, outcomeTone } from './format.js';
+import { callNeedsAttention, callStatusLabel, callStatusTone, formatDateTime, formatDuration, outcomeLabel, outcomeTone } from './format.js';
 import { emptyState, pill } from './parts.js';
 
 /**
@@ -9,15 +9,13 @@ import { emptyState, pill } from './parts.js';
 
 export const CALL_TABS = [
   { id: 'all', label: 'All', match: () => true },
-  { id: 'booked', label: 'Booked', match: callIsBooking },
   { id: 'transferred', label: 'Transferred', match: (/** @type {Call} */ call) => call.outcome === 'transferred' },
   { id: 'attention', label: 'Needs attention', match: callNeedsAttention },
 ];
 
 const EMPTY = {
   all: ['No calls yet', 'Calls appear here after someone phones your Sent number.'],
-  booked: ['No booked calls', 'Calls that booked, moved or cancelled an appointment appear here.'],
-  transferred: ['No transferred calls', 'Calls the assistant handed to the front desk appear here.'],
+  transferred: ['No transferred calls', 'Calls the assistant put through to the on-call team or the office appear here.'],
   attention: ['Nothing needs attention', 'Every call ended normally.'],
 };
 

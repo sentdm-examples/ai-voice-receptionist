@@ -10,18 +10,16 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
 
-from receptionist.models import Appointment, Call, CallEvent, WebhookEvent, utcnow
-from receptionist.schedule import Service
+from receptionist.models import Call, CallEvent, WebhookEvent, WorkOrder, utcnow
 from receptionist.webhooks import handle, prune
 
 from .conftest import AGENT_ID, CALLER, WEBHOOK_KEY, Env
+from .maintenance import report, stored
 
-NY = ZoneInfo("America/New_York")
 WORKERS = 8
 
 
@@ -43,19 +41,14 @@ def event_names(env: Env, call_id: str = "call_1") -> list[str]:
         ]
 
 
-def book(env: Env) -> Appointment:
-    start = datetime(2026, 12, 3, 10, 0, tzinfo=NY).astimezone(UTC)
-    appointment = env.state.appointments.book(
-        phone=CALLER, sms_phone=CALLER, name="Emily Carter", service=Service("Checkup and cleaning", 60), start=start
-    ).appointment
-    env.state.sms.send(appointment.id)
-    return appointment
+def book(env: Env) -> WorkOrder:
+    order = report(env).work_order
+    env.state.work_order_sms.send(order.ticket)
+    return order
 
 
-def sms_state(env: Env, appointment: Appointment) -> Appointment:
-    found = env.state.appointments.get(appointment.id)
-    assert found is not None
-    return found
+def sms_state(env: Env, order: WorkOrder) -> WorkOrder:
+    return stored(env, order.ticket)
 
 
 def valid_document() -> str:
@@ -116,8 +109,9 @@ def test_events_that_arrive_out_of_order_keep_the_earliest_start(env: Env) -> No
 
 
 def test_a_repeated_event_id_is_acknowledged_without_a_second_effect(env: Env) -> None:
-    assert env.call_event("call.initiated", webhook_id="evt_same").json()["result"] == "processed"
-    again = env.call_event("call.initiated", webhook_id="evt_same")
+    at = "2026-12-02T15:00:00Z"
+    assert env.call_event("call.initiated", webhook_id="evt_same", updated_at=at).json()["result"] == "processed"
+    again = env.call_event("call.initiated", webhook_id="evt_same", updated_at=at)
     assert again.status_code == 200
     assert again.json()["result"] == "duplicate"
     assert event_names(env) == ["call.initiated"]
@@ -148,74 +142,74 @@ def test_events_without_a_call_id_or_of_other_kinds_are_acknowledged_and_ignored
     assert get_call(env) is None
 
 
-def test_a_message_event_moves_the_text_status_of_the_appointment(env: Env) -> None:
-    appointment = book(env)
+def test_a_message_event_moves_the_text_status_of_the_order(env: Env) -> None:
+    order = book(env)
     env.message_event("msg-1", "sent", updated_at="2026-12-02T15:00:01Z", channel="sms")
     env.message_event("msg-1", "delivered", updated_at="2026-12-02T15:00:03Z", channel="sms")
-    saved = sms_state(env, appointment)
+    saved = sms_state(env, order)
     assert saved.sms_status == "delivered"
     assert saved.sms_channel == "sms"
 
 
 def test_a_late_sent_event_cannot_overwrite_delivered(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     env.message_event("msg-1", "delivered", updated_at="2026-12-02T15:00:03Z")
     env.message_event("msg-1", "sent", updated_at="2026-12-02T15:00:01Z")
     env.message_event("msg-1", "queued", updated_at="2026-12-02T15:00:00Z")
-    assert sms_state(env, appointment).sms_status == "delivered"
+    assert sms_state(env, order).sms_status == "delivered"
 
 
 def test_read_follows_delivered_but_failed_does_not(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     env.message_event("msg-1", "delivered")
     env.message_event("msg-1", "failed", reason_code="DELIVERY_003")
-    assert sms_state(env, appointment).sms_status == "delivered"
+    assert sms_state(env, order).sms_status == "delivered"
     env.message_event("msg-1", "read")
-    assert sms_state(env, appointment).sms_status == "read"
+    assert sms_state(env, order).sms_status == "read"
 
 
 def test_a_failed_message_records_a_plain_reason(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     env.message_event("msg-1", "failed", reason_code="DELIVERY_003", reason="No sender")
-    saved = sms_state(env, appointment)
+    saved = sms_state(env, order)
     assert saved.sms_status == "failed"
     assert saved.sms_reason_code == "DELIVERY_003"
     assert "10DLC" in (saved.sms_reason or "")
 
 
 def test_a_reroute_ends_on_the_event_that_delivered(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     env.message_event("msg-1", "routed", updated_at="2026-12-02T15:00:01Z", channel="whatsapp")
     env.message_event(
         "msg-1", "failed", updated_at="2026-12-02T15:00:02Z", channel="whatsapp", reason_code="DELIVERY_007"
     )
     env.message_event("msg-1", "queued", updated_at="2026-12-02T15:00:03Z", channel="sms")
     env.message_event("msg-1", "delivered", updated_at="2026-12-02T15:00:04Z", channel="sms")
-    saved = sms_state(env, appointment)
+    saved = sms_state(env, order)
     assert (saved.sms_status, saved.sms_channel, saved.sms_reason_code) == ("delivered", "sms", None)
 
 
 def test_pseudo_channels_are_not_stored(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     env.message_event("msg-1", "queued", channel="auto")
     env.message_event("msg-1", "routed", channel="sent")
-    assert sms_state(env, appointment).sms_channel is None
+    assert sms_state(env, order).sms_channel is None
 
 
 def test_an_event_for_a_message_not_yet_saved_is_kept_and_applied_later(env: Env) -> None:
     response = env.message_event("msg-1", "delivered", updated_at="2026-12-02T15:00:03Z", channel="sms")
     assert response.json()["result"] == "stored"
-    appointment = book(env)
-    saved = sms_state(env, appointment)
+    order = book(env)
+    saved = sms_state(env, order)
     assert saved.sms_status == "delivered"
     with env.state.db.session() as session:
         assert session.scalar(select(WebhookEvent.applied)) is True
 
 
 def test_an_event_for_an_unknown_message_changes_nothing(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     env.message_event("someone-elses-message", "delivered")
-    assert sms_state(env, appointment).sms_status == "queued"
+    assert sms_state(env, order).sms_status == "queued"
 
 
 def test_a_processing_failure_answers_500_and_the_event_can_be_delivered_again(
@@ -231,12 +225,13 @@ def test_a_processing_failure_answers_500_and_the_event_can_be_delivered_again(
         original(session, data)
 
     monkeypatch.setattr(env.state.call_log, "apply_event", flaky)
-    first = env.call_event("call.initiated", webhook_id="evt_retry")
+    at = "2026-12-02T15:00:00Z"
+    first = env.call_event("call.initiated", webhook_id="evt_retry", updated_at=at)
     assert first.status_code == 500
     assert first.json()["code"] == "processing_failed"
     with env.state.db.session() as session:
-        assert session.get(WebhookEvent, "evt_retry") is None
-    second = env.call_event("call.initiated", webhook_id="evt_retry")
+        assert session.scalar(select(func.count()).select_from(WebhookEvent)) == 0
+    second = env.call_event("call.initiated", webhook_id="evt_retry", updated_at=at)
     assert second.json()["result"] == "processed"
     assert get_call(env) is not None
 
@@ -304,25 +299,43 @@ def test_the_older_x_webhook_headers_are_understood(env: Env) -> None:
     response = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="agent_signed_id", event_id="evt_v1_1")
     assert response.status_code == 200
     with env.state.db.session() as session:
-        assert session.get(WebhookEvent, "evt_v1_1") is not None
+        assert session.scalar(select(func.count()).select_from(WebhookEvent)) == 1
 
 
-def test_version_one_deduplicates_on_the_event_id_not_the_signed_id(env: Env) -> None:
+def test_a_replay_with_a_changed_event_id_header_is_a_duplicate(env: Env) -> None:
+    """The x-webhook-event-id header is not signed, so it cannot name the event."""
     first = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="same_signed", event_id="evt_a")
-    second = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="same_signed", event_id="evt_b")
+    replay = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="same_signed", event_id="evt_b")
     again = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="same_signed", event_id="evt_a")
-    assert [first.json()["result"], second.json()["result"], again.json()["result"]] == [
-        "processed",
+    assert [first.json()["result"], replay.json()["result"], again.json()["result"]] == [
         "processed",
         "duplicate",
+        "duplicate",
     ]
+    with env.state.db.session() as session:
+        assert session.scalar(select(func.count()).select_from(WebhookEvent)) == 1
 
 
-def test_version_one_requires_the_event_id_header(env: Env) -> None:
+def test_a_captured_request_replayed_with_an_event_id_header_is_a_duplicate(env: Env) -> None:
     body = valid_document()
     stamp = str(int(time.time()))
     headers = {"x-webhook-id": "a", "x-webhook-timestamp": stamp, "x-webhook-signature": sign(body, "a", stamp)}
-    assert env.client.post("/webhooks/sent", content=body, headers=headers).status_code == 400
+    assert env.client.post("/webhooks/sent", content=body, headers=headers).json()["result"] == "processed"
+    replay = env.client.post("/webhooks/sent", content=body, headers={**headers, "x-webhook-event-id": "evt_new"})
+    assert replay.json()["result"] == "duplicate"
+
+
+def test_another_event_with_the_same_signed_id_is_processed(env: Env) -> None:
+    other = json.dumps({"field": "call", "event": "call.answered", "payload": {"call_id": "call_2", "mode": "agent"}})
+    first = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="same_signed", event_id="evt_a")
+    second = env.post_signed(other, prefix="x-webhook-", webhook_id="same_signed", event_id="evt_b")
+    assert [first.json()["result"], second.json()["result"]] == ["processed", "processed"]
+
+
+def test_a_version_two_request_replayed_with_version_one_headers_is_a_duplicate(env: Env) -> None:
+    first = env.post_signed(valid_document(), webhook_id="evt_both")
+    replay = env.post_signed(valid_document(), prefix="x-webhook-", webhook_id="evt_both", event_id="fresh")
+    assert [first.json()["result"], replay.json()["result"]] == ["processed", "duplicate"]
 
 
 def test_a_body_that_is_not_json_is_rejected_after_the_signature_check(env: Env) -> None:
@@ -339,13 +352,13 @@ def test_a_body_without_a_string_field_is_rejected(env: Env, document: str) -> N
 
 
 def test_a_forged_event_never_changes_anything(env: Env) -> None:
-    appointment = book(env)
+    order = book(env)
     response = env.post_signed(
         json.dumps({"field": "message", "event": "message.delivered", "payload": {"message_id": "msg-1"}}),
         key=b"attacker-key-attacker-key-attacker",
     )
     assert response.status_code == 401
-    assert sms_state(env, appointment).sms_status == "queued"
+    assert sms_state(env, order).sms_status == "queued"
 
 
 def test_old_stored_events_are_pruned_after_thirty_days(env: Env) -> None:
@@ -355,7 +368,7 @@ def test_old_stored_events_are_pruned_after_thirty_days(env: Env) -> None:
         session.commit()
     assert prune(env.state) == 1
     with env.state.db.session() as session:
-        assert session.get(WebhookEvent, "evt_recent") is not None
+        assert len(list(session.scalars(select(WebhookEvent.id)))) == 1
         assert session.get(WebhookEvent, "evt_old") is None
 
 

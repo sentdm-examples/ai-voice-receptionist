@@ -1,7 +1,9 @@
 import { api, errorMessage } from './api.js';
 import { $, closeOnBackdrop, h, replace } from './dom.js';
-import { callStatusLabel, callStatusTone, channelName, endReasonLabel, formatClock, formatDateTime, formatDuration, outcomeLabel, outcomeTone, textStatusLabel, textStatusTone } from './format.js';
+import { callStatusLabel, callStatusTone, endReasonLabel, formatClock, formatDateTime, formatDuration, outcomeLabel, outcomeTone, textStatusLabel, textStatusTone } from './format.js';
+import { messageStatusLabel, messageStatusTone, topicLabel } from './messages.js';
 import { fact, pill } from './parts.js';
+import { statusLabel, urgencyLabel, urgencyTone, workOrderStatusTone } from './workorders.js';
 
 /**
  * @param {{ speaker: string, text: string, at: string }} line
@@ -17,20 +19,31 @@ function renderLine(line) {
   );
 }
 
-/** @param {any} appointment */
-function renderAppointment(appointment) {
+/** @param {any} order */
+function renderWorkOrder(order) {
   return h(
     'li',
-    { class: 'appt-card' },
-    h('div', {}, h('strong', { text: appointment.customerName }), h('span', { class: 'muted', text: ` ${appointment.service}` })),
+    { class: 'ticket-card' },
+    h('div', {}, h('strong', { text: order.ticket }), h('span', { class: 'muted', text: ` Unit ${order.unit}, ${order.category}` })),
     h(
       'div',
       { class: 'meta' },
-      h('span', { text: `${appointment.localDate}, ${appointment.localTime}` }),
-      pill(appointment.status.charAt(0).toUpperCase() + appointment.status.slice(1), appointment.status === 'booked' ? 'good' : ''),
-      pill(`Text ${textStatusLabel(appointment.smsStatus).toLowerCase()}`, textStatusTone(appointment.smsStatus)),
-      appointment.smsChannel ? pill(channelName(appointment.smsChannel), '') : null,
+      pill(urgencyLabel(order.urgency), urgencyTone(order.urgency)),
+      pill(statusLabel(order.status), workOrderStatusTone(order.status)),
+      pill(`Text ${textStatusLabel(order.smsStatus).toLowerCase()}`, textStatusTone(order.smsStatus)),
+      order.needsOffice ? pill('Needs the office', 'warn', order.needsOfficeReason ?? undefined) : null,
     ),
+  );
+}
+
+/** @param {any} message */
+function renderMessage(message) {
+  return h(
+    'li',
+    { class: 'ticket-card' },
+    h('div', {}, h('strong', { text: message.reference }), h('span', { class: 'muted', text: ` ${topicLabel(message.topic)}, ${message.callerName}` })),
+    h('div', { class: 'meta' }, pill(messageStatusLabel(message.status), messageStatusTone(message.status))),
+    h('p', { text: message.body }),
   );
 }
 
@@ -54,7 +67,7 @@ function renderBody(call) {
       'section',
       { class: 'dialog-section' },
       h('h3', { text: 'Transcript' }),
-      call.transcript.length ? h('ol', { class: 'chat', 'aria-label': 'Transcript' }, call.transcript.map(renderLine)) : h('p', { class: 'muted', style: 'margin-top: 10px', text: 'Nothing was said on this call.' }),
+      call.transcript.length ? h('ol', { class: 'chat', 'aria-label': 'Transcript' }, call.transcript.map(renderLine)) : h('p', { class: 'muted mt-10', text: 'Nothing was said on this call.' }),
     ),
     h(
       'section',
@@ -68,13 +81,19 @@ function renderBody(call) {
               h('li', {}, h('span', { class: 'name', text: event.event }), h('time', { datetime: event.at, text: formatClock(event.at) }), event.detail ? h('span', { class: 'detail', text: event.detail }) : null),
             ),
           )
-        : h('p', { class: 'muted', style: 'margin-top: 10px', text: 'No events were recorded.' }),
+        : h('p', { class: 'muted mt-10', text: 'No events were recorded.' }),
     ),
     h(
       'section',
       { class: 'dialog-section' },
-      h('h3', { text: 'Appointments made on this call' }),
-      call.appointments.length ? h('ul', { class: 'list' }, call.appointments.map(renderAppointment)) : h('p', { class: 'muted', style: 'margin-top: 10px', text: 'This call did not book an appointment.' }),
+      h('h3', { text: 'Work orders made on this call' }),
+      call.workOrders.length ? h('ul', { class: 'list' }, call.workOrders.map(renderWorkOrder)) : h('p', { class: 'muted mt-10', text: 'This call did not log a work order.' }),
+    ),
+    h(
+      'section',
+      { class: 'dialog-section' },
+      h('h3', { text: 'Messages left on this call' }),
+      call.messages.length ? h('ul', { class: 'list' }, call.messages.map(renderMessage)) : h('p', { class: 'muted mt-10', text: 'This call did not leave a message.' }),
     ),
   ];
 }

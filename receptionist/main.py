@@ -6,6 +6,7 @@ import logging
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
 
@@ -16,7 +17,6 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import api, voice_server, webhooks
-from .appointments import AppointmentService
 from .auth import AdminAuth
 from .calllog import CallLog
 from .calls import CallManager
@@ -26,12 +26,14 @@ from .db import Database
 from .errors import ApiError
 from .llm import LLM
 from .middleware import HardeningMiddleware
+from .office_messages import OfficeMessageService
 from .providers import create_llm
 from .sentclient import SentAdmin, SentClient, SmsGateway
-from .sms import SmsService
+from .sms import WorkOrderSms
 from .state import AppState
 from .tools import ToolBox
 from .voice import AgentStatus, serve_status
+from .workorders import WorkOrderService
 
 log = logging.getLogger("receptionist")
 
@@ -68,25 +70,35 @@ def build_state(
     gateway = gateway or sent
     admin = admin or sent
     llm = llm or create_llm(settings)
-    appointments = AppointmentService(db, schedule, clock)
-    sms = SmsService(
+    work_orders = WorkOrderService(
         db,
-        gateway,
-        appointments,
         schedule,
         clock,
-        business_name=settings.business_name,
-        confirmation_templates=settings.confirmation_candidates(),
-        reschedule_templates=settings.reschedule_candidates(),
+        timedelta(minutes=settings.duplicate_window_minutes),
+        settings.max_tickets_per_number_per_hour,
     )
+    work_order_sms = WorkOrderSms(
+        db,
+        gateway,
+        work_orders,
+        business_name=settings.business_name,
+        confirmation_templates=settings.work_order_candidates(),
+        update_templates=settings.work_order_update_candidates(),
+        alert_templates=settings.work_order_alert_candidates(),
+        on_call=settings.on_call_number or None,
+    )
+    office_messages = OfficeMessageService(db, clock, settings.max_messages_per_number_per_hour)
     call_log = CallLog(db, clock)
     toolbox = ToolBox(
-        appointments=appointments,
-        sms=sms,
         schedule=schedule,
         clock=clock,
         front_desk=settings.front_desk_number or None,
         default_country=settings.default_country_code,
+        work_orders=work_orders,
+        work_order_sms=work_order_sms,
+        office_messages=office_messages,
+        rules=settings.triage_rules,
+        on_call=settings.on_call_number or None,
     )
     manager = CallManager(
         settings=settings, schedule=schedule, toolbox=toolbox, llm=llm, call_log=call_log, clock=clock
@@ -99,8 +111,9 @@ def build_state(
         gateway=gateway,
         admin=admin,
         llm=llm,
-        appointments=appointments,
-        sms=sms,
+        work_orders=work_orders,
+        work_order_sms=work_order_sms,
+        office_messages=office_messages,
         call_log=call_log,
         toolbox=toolbox,
         manager=manager,
@@ -109,11 +122,23 @@ def build_state(
     )
 
 
+async def _prune_once(state: AppState) -> None:
+    """Runs one prune in a thread. Cancelling the task cannot stop a thread, so a cancel waits for the thread to end
+    before it goes on, and the database is never disposed under a running statement."""
+    work = asyncio.ensure_future(asyncio.to_thread(webhooks.prune, state))
+    try:
+        await asyncio.shield(work)
+    except asyncio.CancelledError:
+        with contextlib.suppress(Exception):
+            await work
+        raise
+
+
 async def _prune_forever(state: AppState, *, repeat: bool = True) -> None:
     """Deletes old webhook events. A serverless instance lives too briefly to sleep, so it prunes once."""
     while True:
         try:
-            await asyncio.to_thread(webhooks.prune, state)
+            await _prune_once(state)
         except Exception:
             log.warning("Could not prune old webhook events.", exc_info=True)
         if not repeat:
@@ -149,7 +174,7 @@ def create_app(
 
     app = FastAPI(title="AI voice receptionist", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = state
-    app.add_middleware(HardeningMiddleware)
+    app.add_middleware(HardeningMiddleware, proxy_hops=settings.proxy_hops)
 
     @app.exception_handler(ApiError)
     async def api_error(_request: Request, exc: ApiError) -> JSONResponse:

@@ -8,17 +8,18 @@ import sent_dm
 from receptionist.errors import MissingApiKeyError, explain_exception
 from receptionist.sentclient import AgentSpec, SendRequest, SentClient
 
-from .sentapi import AGENT_ID, FRONT_DESK, NUMBER, agent, failure, number, ok, page, webhook
+from .sentapi import AGENT_ID, FRONT_DESK, NUMBER, ON_CALL, agent, failure, number, ok, page, webhook
 from .standin import Reply, StandIn
 
 KEY = "sent-test-key-123"
 SPEC = AgentSpec(
-    name="Maple Street Dental receptionist",
+    name="Cedar Court Apartments receptionist",
     voice="emma",
     language="en-US",
     max_call_seconds=600,
     max_concurrent_calls=5,
     front_desk=FRONT_DESK,
+    on_call=ON_CALL,
 )
 
 
@@ -37,27 +38,27 @@ def test_a_text_is_sent_with_the_template_parameters_and_no_pinned_channel(serve
     server.on("POST", "/v3/messages", ok({"recipients": [{"message_id": "msg_1", "to": "+14155550100"}]}))
     request = SendRequest(
         "+14155550100",
-        "sent_Appointment_Confirmation_1",
+        "work_order_confirmation",
         {
-            "customer_name": "Emily Carter",
-            "business_name": "Maple Street Dental",
-            "appointment_date": "Dec 3, 2026",
-            "appointment_time": "10:00 AM",
-            "service_name": "Checkup and cleaning",
+            "tenant_name": "Maria Lopez",
+            "business_name": "Cedar Court Apartments",
+            "ticket_number": "WO-1001",
+            "unit": "4B",
+            "next_step": "The office will schedule a visit.",
         },
-        "appointment-abc-r1",
+        "work-order-abc-r1",
     )
     assert client(server).send(request) == "msg_1"
     sent = server.sent("POST", "/v3/messages")[0]
     assert sent.body == {
         "to": ["+14155550100"],
-        "template": {"name": "sent_Appointment_Confirmation_1", "parameters": request.parameters},
+        "template": {"name": "work_order_confirmation", "parameters": request.parameters},
         "sandbox": False,
     }
     assert "channel" not in sent.body
     assert "channels" not in sent.body
     assert sent.headers["x-api-key"] == KEY
-    assert sent.headers["idempotency-key"] == "appointment-abc-r1"
+    assert sent.headers["idempotency-key"] == "work-order-abc-r1"
 
 
 def test_sandbox_mode_is_sent_as_sandbox_true(server: StandIn) -> None:
@@ -97,19 +98,19 @@ def test_create_agent_sends_the_documented_body(server: StandIn) -> None:
     created = client(server).create_agent(SPEC)
     sent = server.sent("POST", "/v3/voice/agents")[0]
     assert sent.body == {
-        "name": "Maple Street Dental receptionist",
+        "name": "Cedar Court Apartments receptionist",
         "session_type": "text",
         "speech": {"setting": "standard", "voice": "emma", "language": "en-US"},
         "tools": ["hangup", "transfer"],
         "limits": {"max_call_seconds": 600, "max_concurrent_calls": 5},
-        "transfer_targets": [{"kind": "number", "value": FRONT_DESK}],
-        "fallback": {"kind": "number", "value": FRONT_DESK},
+        "transfer_targets": [{"kind": "number", "value": FRONT_DESK}, {"kind": "number", "value": ON_CALL}],
+        "fallback": {"kind": "number", "value": ON_CALL},
     }
     assert "websocket_url" not in sent.body
     assert "greeting" not in sent.body
     assert created.id == AGENT_ID
-    assert created.transfer_targets == [FRONT_DESK]
-    assert created.fallback == FRONT_DESK
+    assert created.transfer_targets == [FRONT_DESK, ON_CALL]
+    assert created.fallback == ON_CALL
     assert created.max_concurrent_calls == 5
 
 
@@ -135,7 +136,7 @@ def test_update_agent_sends_the_whole_record_but_not_the_session_type(server: St
     assert "session_type" not in body
     assert body["limits"] == {"max_call_seconds": 600, "max_concurrent_calls": 5}
     assert body["tools"] == ["hangup", "transfer"]
-    assert body["transfer_targets"] == [{"kind": "number", "value": FRONT_DESK}]
+    assert body["transfer_targets"] == [{"kind": "number", "value": FRONT_DESK}, {"kind": "number", "value": ON_CALL}]
 
 
 def test_update_agent_without_a_front_desk_clears_the_targets_and_the_fallback(server: StandIn) -> None:
@@ -231,11 +232,11 @@ def test_the_voice_catalogue_lists_voice_names(server: StandIn) -> None:
 def test_a_webhook_is_created_with_call_and_message_events_and_returns_the_secret(server: StandIn) -> None:
     server.on("POST", "/v3/webhooks", ok({**webhook(), "signing_secret": "whsec_abc"}, 201))
     created, secret = client(server).create_webhook(
-        "AI voice receptionist", "https://dental.example.com/webhooks/sent", ["call", "message"]
+        "AI voice receptionist", "https://cedar.example.com/webhooks/sent", ["call", "message"]
     )
     assert server.requests[0].body == {
         "display_name": "AI voice receptionist",
-        "endpoint_url": "https://dental.example.com/webhooks/sent",
+        "endpoint_url": "https://cedar.example.com/webhooks/sent",
         "event_types": ["call", "message"],
     }
     assert secret == "whsec_abc"
@@ -245,7 +246,7 @@ def test_a_webhook_is_created_with_call_and_message_events_and_returns_the_secre
 def test_a_webhook_response_without_a_secret_is_an_error(server: StandIn) -> None:
     server.on("POST", "/v3/webhooks", ok(webhook(), 201))
     with pytest.raises(RuntimeError, match="signing secret"):
-        client(server).create_webhook("x", "https://dental.example.com/webhooks/sent", ["call"])
+        client(server).create_webhook("x", "https://cedar.example.com/webhooks/sent", ["call"])
 
 
 def test_a_webhook_test_names_the_event_type(server: StandIn) -> None:
@@ -281,18 +282,14 @@ def test_sms_markets_count_active_numbers(server: StandIn) -> None:
 
 
 def test_a_template_is_created_from_its_definition(server: StandIn) -> None:
-    server.on(
-        "POST", "/v3/templates", ok({"id": "tpl_1", "name": "appointment_confirmation_voice", "status": "PENDING"}, 201)
-    )
-    assert (
-        client(server).create_template({"name": "appointment_confirmation_voice", "category": "UTILITY"}) == "PENDING"
-    )
-    assert server.requests[0].body["name"] == "appointment_confirmation_voice"
+    server.on("POST", "/v3/templates", ok({"id": "tpl_1", "name": "work_order_confirmation", "status": "PENDING"}, 201))
+    assert client(server).create_template({"name": "work_order_confirmation", "category": "UTILITY"}) == "PENDING"
+    assert server.requests[0].body["name"] == "work_order_confirmation"
 
 
 def test_the_account_name_comes_from_the_me_endpoint(server: StandIn) -> None:
-    server.on("GET", "/v3/me", ok({"name": "Maple Street Dental"}))
-    assert client(server).account_name() == "Maple Street Dental"
+    server.on("GET", "/v3/me", ok({"name": "Cedar Court Apartments"}))
+    assert client(server).account_name() == "Cedar Court Apartments"
 
 
 def test_every_request_carries_the_api_key_header_and_nothing_puts_it_in_the_url(server: StandIn) -> None:

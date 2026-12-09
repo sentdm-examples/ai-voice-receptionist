@@ -108,15 +108,21 @@ def check_agent(settings: Settings, agents: list[AgentInfo]) -> tuple[Check, Age
             ),
             agent,
         )
-    front_desk = settings.front_desk_number
-    if front_desk and ("transfer" not in agent.tools or front_desk not in agent.transfer_targets):
+    numbers = [number for number in dict.fromkeys((settings.front_desk_number, settings.on_call_number)) if number]
+    if numbers and ("transfer" not in agent.tools or any(number not in agent.transfer_targets for number in numbers)):
+        both = len(numbers) > 1
         return (
             _check(
                 "voice_agent",
                 label,
                 WARN,
-                f"The agent {agent.name} cannot transfer to {mask_phone(front_desk)}.",
-                "Run python -m receptionist.cli agent update so the front desk is a transfer target.",
+                f"The agent {agent.name} cannot transfer to {', '.join(mask_phone(number) for number in numbers)}.",
+                "Run python -m receptionist.cli agent update so "
+                + (
+                    "the front desk and the on-call number are transfer targets."
+                    if both
+                    else "the front desk is a transfer target."
+                ),
             ),
             agent,
         )
@@ -286,27 +292,80 @@ def _sender_check(markets: list[SmsMarket]) -> Check:
     return _check("sms_sender", label, OK, f"SMS is active in {countries}.")
 
 
-def _template_check(settings: Settings, statuses: dict[str, str]) -> Check:
-    label = "Confirmation template"
-    candidates = settings.confirmation_candidates()
+def _template_check(
+    settings: Settings,
+    statuses: dict[str, str],
+    *,
+    check_id: str = "sms_template",
+    label: str = "Confirmation template",
+    noun: str = "confirmation template",
+    consequence: str = "Texts will be blocked.",
+    setting: str = "TEMPLATE_WORK_ORDER",
+    candidates: list[str] | None = None,
+    level: str = FAIL,
+) -> Check:
+    if candidates is None:
+        candidates = settings.work_order_candidates()
     approved = next((name for name in candidates if statuses.get(name) == "APPROVED"), None)
     if approved is None:
         states = ", ".join(f"{name} is {statuses.get(name, 'missing')}" for name in candidates)
         return _check(
-            "sms_template",
+            check_id,
             label,
-            FAIL,
-            f"No approved confirmation template ({states}). Texts will be blocked.",
-            "Run python -m receptionist.cli templates, then wait for approval or set TEMPLATE_CONFIRMATION.",
+            level,
+            f"No approved {noun} ({states}). {consequence}",
+            f"Run python -m receptionist.cli templates, then wait for approval or set {setting}.",
         )
     if approved != candidates[0]:
         return _check(
-            "sms_template",
+            check_id,
             label,
             OK,
             f"Using {approved} until {candidates[0]} is approved. It is {statuses.get(candidates[0], 'missing')}.",
         )
-    return _check("sms_template", label, OK, f"Using {approved}.")
+    return _check(check_id, label, OK, f"Using {approved}.")
+
+
+def _more_template_checks(settings: Settings, statuses: dict[str, str]) -> list[Check]:
+    """The two other ticket texts of the tenant line. Without them the ticket text still goes out, so a missing
+    template is a warning and not a failure."""
+    return [
+        _template_check(
+            settings,
+            statuses,
+            check_id="sms_template_update",
+            label="Status update template",
+            noun="status update template",
+            consequence="Status updates will not reach tenants.",
+            setting="TEMPLATE_WORK_ORDER_UPDATE",
+            candidates=settings.work_order_update_candidates(),
+            level=WARN,
+        ),
+        _template_check(
+            settings,
+            statuses,
+            check_id="sms_template_alert",
+            label="On-call alert template",
+            noun="on-call alert template",
+            consequence="Urgent tickets will not alert the on-call number.",
+            setting="TEMPLATE_WORK_ORDER_ALERT",
+            candidates=settings.work_order_alert_candidates(),
+            level=WARN,
+        ),
+    ]
+
+
+def check_on_call(settings: Settings) -> Check:
+    label = "On-call number"
+    if not settings.on_call_number:
+        return _check(
+            "on_call",
+            label,
+            WARN,
+            "ON_CALL_NUMBER is not set, so an emergency cannot be put through to a person.",
+            "Set ON_CALL_NUMBER to a full number such as +12125550100 and run python -m receptionist.cli agent update.",
+        )
+    return _check("on_call", label, OK, f"Emergencies go to {mask_phone(settings.on_call_number)}.")
 
 
 SENT_CHECKS = (
@@ -319,12 +378,17 @@ SENT_CHECKS = (
     ("sms_sender", "SMS sender"),
     ("sms_template", "Confirmation template"),
 )
+MAINTENANCE_CHECKS = (
+    ("sms_template_update", "Status update template"),
+    ("sms_template_alert", "On-call alert template"),
+)
 
 
 def _skipped(reason: str, settings: Settings) -> list[Check]:
+    wanted = (*SENT_CHECKS, *MAINTENANCE_CHECKS)
     return [
         _check(check_id, label, SKIPPED, reason)
-        for check_id, label in SENT_CHECKS
+        for check_id, label in wanted
         if check_id != "voice_endpoint" or settings.serving
     ]
 
@@ -428,10 +492,13 @@ async def run_checks(
             except Exception as exc:
                 checks.append(_failed("sms_sender", "SMS sender", exc))
             try:
-                checks.append(_template_check(settings, await asyncio.to_thread(gateway.template_statuses)))
+                statuses = await asyncio.to_thread(gateway.template_statuses)
+                checks.append(_template_check(settings, statuses))
+                checks.extend(_more_template_checks(settings, statuses))
             except Exception as exc:
                 checks.append(_failed("sms_template", "Confirmation template", exc))
     checks.append(await llm_task)
+    checks.append(check_on_call(settings))
     return _order(checks)
 
 
@@ -444,8 +511,11 @@ ORDER = (
     "browser_call",
     "webhook",
     "llm",
+    "on_call",
     "sms_sender",
     "sms_template",
+    "sms_template_update",
+    "sms_template_alert",
 )
 
 

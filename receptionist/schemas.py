@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from .models import Appointment, Call, CallEvent, CallTurn
+from .models import Call, CallEvent, CallTurn, OfficeMessage, WorkOrder
 from .phone import mask_phone
 from .readiness import Check
-from .schedule import Schedule, format_date_short, format_time
 from .voice import AgentStatus
 
 FAILED_TEXT = frozenset({"failed", "blocked", "filtered"})
@@ -22,24 +23,21 @@ class LoginBody(CamelModel):
     password: str = ""
 
 
-class ServiceView(CamelModel):
-    name: str
-    minutes: int
-
-
 class ConfigView(CamelModel):
     business_name: str
     timezone: str
     sandbox: bool
     hours: str
-    services: list[ServiceView]
     front_desk: bool
 
 
 class SummaryView(CamelModel):
     calls_today: int
     active_calls: int
-    upcoming_appointments: int
+    open_work_orders: int
+    open_messages: int
+    emergencies_open: int
+    needs_office: int
     texts_failed: int
 
 
@@ -97,31 +95,63 @@ class EventView(CamelModel):
     detail: str | None
 
 
-class AppointmentView(CamelModel):
-    id: str
-    customer_name: str
-    service: str
-    starts_at: datetime
-    local_date: str
-    local_time: str
-    phone: str
-    sms_phone: str
+class WorkOrderView(CamelModel):
+    ticket: str
+    tenant_name: str
+    unit: str
+    category: str
+    urgency: str
+    action: str
     status: str
-    upcoming: bool
+    open: bool
+    phone: str
+    callback_phone: str
+    needs_office: bool
+    needs_office_reason: str | None
     sms_status: str
     sms_reason: str | None
     sms_channel: str | None
     call_id: str | None
     revision: int
+    created_at: datetime
+    updated_at: datetime
 
 
-class AppointmentDetailView(AppointmentView):
+class WorkOrderDetailView(WorkOrderView):
+    description: str
+    safety_answers: dict[str, bool]
     phone_full: str
-    sms_phone_full: str
+    callback_phone_full: str
     sms_template: str | None
     sms_attempts: int
     sms_message_id: str | None
+
+
+class StatusBody(CamelModel):
+    status: Literal["open", "in_progress", "scheduled", "resolved", "cancelled"]
+
+
+class OfficeMessageView(CamelModel):
+    reference: str
+    caller_name: str
+    topic: str
+    status: str
+    open: bool
+    phone: str
+    callback_phone: str
+    call_id: str | None
     created_at: datetime
+    updated_at: datetime
+
+
+class OfficeMessageDetailView(OfficeMessageView):
+    body: str
+    phone_full: str
+    callback_phone_full: str
+
+
+class MessageStatusBody(CamelModel):
+    status: Literal["open", "handled"]
 
 
 class CallDetailView(CallView):
@@ -129,7 +159,8 @@ class CallDetailView(CallView):
     number: str | None
     transcript: list[TurnView]
     events: list[EventView]
-    appointments: list[AppointmentDetailView]
+    work_orders: list[WorkOrderDetailView]
+    messages: list[OfficeMessageDetailView]
 
 
 def call_view(call: Call) -> CallView:
@@ -147,41 +178,85 @@ def call_view(call: Call) -> CallView:
     )
 
 
-def appointment_fields(appointment: Appointment, schedule: Schedule, now: datetime) -> dict[str, object]:
-    local = schedule.local(appointment.starts_at)
+def _work_order_fields(order: WorkOrder) -> dict[str, object]:
     return {
-        "id": appointment.id,
-        "customer_name": appointment.customer_name,
-        "service": appointment.service,
-        "starts_at": appointment.starts_at,
-        "local_date": format_date_short(local.date()),
-        "local_time": format_time(local),
-        "phone": mask_phone(appointment.phone),
-        "sms_phone": mask_phone(appointment.sms_phone),
-        "status": appointment.status,
-        "upcoming": appointment.status == "booked" and appointment.ends_at > now,
-        "sms_status": appointment.sms_status,
-        "sms_reason": appointment.sms_reason,
-        "sms_channel": appointment.sms_channel,
-        "call_id": appointment.call_id,
-        "revision": appointment.revision,
+        "ticket": order.ticket,
+        "tenant_name": order.tenant_name,
+        "unit": order.unit,
+        "category": order.category,
+        "urgency": order.urgency,
+        "action": order.action,
+        "status": order.status,
+        "open": order.status in ("open", "in_progress", "scheduled"),
+        "phone": mask_phone(order.phone) if order.phone else "Hidden number",
+        "callback_phone": mask_phone(order.callback_phone) if order.callback_phone else "None given",
+        "needs_office": order.needs_office,
+        "needs_office_reason": order.needs_office_reason,
+        "sms_status": order.sms_status,
+        "sms_reason": order.sms_reason,
+        "sms_channel": order.sms_channel,
+        "call_id": order.call_id,
+        "revision": order.revision,
+        "created_at": order.created_at,
+        "updated_at": order.updated_at,
     }
 
 
-def appointment_view(appointment: Appointment, schedule: Schedule, now: datetime) -> AppointmentView:
-    return AppointmentView.model_validate(appointment_fields(appointment, schedule, now))
+def work_order_view(order: WorkOrder) -> WorkOrderView:
+    return WorkOrderView.model_validate(_work_order_fields(order))
 
 
-def appointment_detail(appointment: Appointment, schedule: Schedule, now: datetime) -> AppointmentDetailView:
-    return AppointmentDetailView.model_validate(
+def _safety_answers(stored: str) -> dict[str, bool]:
+    try:
+        found = json.loads(stored)
+    except ValueError:
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {str(key): value for key, value in found.items() if isinstance(value, bool)}
+
+
+def work_order_detail(order: WorkOrder) -> WorkOrderDetailView:
+    return WorkOrderDetailView.model_validate(
         {
-            **appointment_fields(appointment, schedule, now),
-            "phone_full": appointment.phone,
-            "sms_phone_full": appointment.sms_phone,
-            "sms_template": appointment.sms_template,
-            "sms_attempts": appointment.sms_attempts,
-            "sms_message_id": appointment.sms_message_id,
-            "created_at": appointment.created_at,
+            **_work_order_fields(order),
+            "description": order.description,
+            "safety_answers": _safety_answers(order.safety_answers),
+            "phone_full": order.phone,
+            "callback_phone_full": order.callback_phone,
+            "sms_template": order.sms_template,
+            "sms_attempts": order.sms_attempts,
+            "sms_message_id": order.sms_message_id,
+        }
+    )
+
+
+def _message_fields(message: OfficeMessage) -> dict[str, object]:
+    return {
+        "reference": message.reference,
+        "caller_name": message.caller_name,
+        "topic": message.topic,
+        "status": message.status,
+        "open": message.status == "open",
+        "phone": mask_phone(message.phone) if message.phone else "Hidden number",
+        "callback_phone": mask_phone(message.callback_phone) if message.callback_phone else "None given",
+        "call_id": message.call_id,
+        "created_at": message.created_at,
+        "updated_at": message.updated_at,
+    }
+
+
+def office_message_view(message: OfficeMessage) -> OfficeMessageView:
+    return OfficeMessageView.model_validate(_message_fields(message))
+
+
+def office_message_detail(message: OfficeMessage) -> OfficeMessageDetailView:
+    return OfficeMessageDetailView.model_validate(
+        {
+            **_message_fields(message),
+            "body": message.body,
+            "phone_full": message.phone,
+            "callback_phone_full": message.callback_phone,
         }
     )
 
@@ -190,19 +265,18 @@ def call_detail(
     call: Call,
     turns: list[CallTurn],
     events: list[CallEvent],
-    appointments: list[Appointment],
-    schedule: Schedule,
-    now: datetime,
+    orders: list[WorkOrder],
+    messages: list[OfficeMessage],
 ) -> CallDetailView:
-    base = call_view(call).model_dump()
     return CallDetailView.model_validate(
         {
-            **base,
+            **call_view(call).model_dump(),
             "caller_full": call.from_number,
             "number": call.to_number,
             "transcript": [TurnView(speaker=t.speaker, text=t.text, at=t.at) for t in turns],
             "events": [EventView(event=e.event, at=e.at, detail=e.detail) for e in events],
-            "appointments": [appointment_detail(a, schedule, now) for a in appointments],
+            "work_orders": [work_order_detail(order) for order in orders],
+            "messages": [office_message_detail(message) for message in messages],
         }
     )
 

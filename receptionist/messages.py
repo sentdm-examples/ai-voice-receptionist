@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .errors import explain_code
-from .models import Appointment, WebhookEvent, utcnow
+from .models import WebhookEvent, WorkOrder, utcnow
 
 log = logging.getLogger("receptionist")
 
@@ -74,38 +74,42 @@ def event_from_payload(document: dict[str, object], fallback_time: datetime) -> 
     )
 
 
+def _owner(session: Session, message_id: str) -> WorkOrder | None:
+    return session.scalar(select(WorkOrder).where(WorkOrder.sms_message_id == message_id).with_for_update())
+
+
 def apply_message_event(session: Session, message_id: str, data: EventData) -> str:
-    """Moves the text status of the appointment that owns `message_id`, never backwards."""
-    appointment = session.scalar(select(Appointment).where(Appointment.sms_message_id == message_id).with_for_update())
-    if appointment is None:
+    """Moves the text status of the work order that owns `message_id`, never backwards."""
+    order = _owner(session, message_id)
+    if order is None:
         return "unknown_message"
-    current = appointment.sms_status
+    current = order.sms_status
     if current in STICKY and not (current == "delivered" and data.status == "read"):
         return "ignored"
     if RANK.get(data.status, 0) < RANK.get(current, 0):
         return "ignored"
     if (
         RANK.get(data.status, 0) == RANK.get(current, 0)
-        and appointment.sms_status_at is not None
-        and data.at < appointment.sms_status_at
+        and order.sms_status_at is not None
+        and data.at < order.sms_status_at
     ):
         return "ignored"
-    appointment.sms_status = data.status
-    appointment.sms_status_at = data.at
-    appointment.sms_channel = data.channel or appointment.sms_channel
+    order.sms_status = data.status
+    order.sms_status_at = data.at
+    order.sms_channel = data.channel or order.sms_channel
     if data.status in BAD_OUTCOMES:
         explained = explain_code(data.reason_code, data.reason)
-        appointment.sms_reason_code = explained.code
-        appointment.sms_reason = explained.text()
+        order.sms_reason_code = explained.code
+        order.sms_reason = explained.text()
     else:
-        appointment.sms_reason_code = None
-        appointment.sms_reason = None
-    appointment.updated_at = utcnow()
+        order.sms_reason_code = None
+        order.sms_reason = None
+    order.updated_at = utcnow()
     return "applied"
 
 
 def replay_unapplied(session: Session, message_id: str) -> int:
-    """Applies events that reached us before the message id was saved on the appointment."""
+    """Applies events that reached us before the message id was saved on the work order."""
     waiting = session.scalars(
         select(WebhookEvent)
         .where(WebhookEvent.ref == message_id, WebhookEvent.applied.is_(False))

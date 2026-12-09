@@ -20,9 +20,13 @@ ADMIN_ROUTES = [
     ("get", "/api/admin/calls/call_1"),
     ("get", "/api/admin/web-call"),
     ("post", "/api/admin/web-call/token"),
-    ("get", "/api/admin/appointments"),
-    ("get", "/api/admin/appointments/abc"),
-    ("post", "/api/admin/appointments/abc/resend-text"),
+    ("get", "/api/admin/work-orders"),
+    ("get", "/api/admin/work-orders/WO-1001"),
+    ("post", "/api/admin/work-orders/WO-1001/status"),
+    ("post", "/api/admin/work-orders/WO-1001/resend-text"),
+    ("get", "/api/admin/messages"),
+    ("get", "/api/admin/messages/MSG-2001"),
+    ("post", "/api/admin/messages/MSG-2001/status"),
 ]
 
 
@@ -227,5 +231,5 @@ def test_unknown_paths_and_methods_answer_with_json(env: Env) -> None:
 
 
 def test_malformed_percent_encoded_ids_never_cause_a_server_error(env: Env) -> None:
-    for path in ("/api/admin/calls/%E0%A4%A", "/api/admin/appointments/%FF"):
+    for path in ("/api/admin/calls/%E0%A4%A", "/api/admin/work-orders/%FF"):
         assert env.client.get(path).status_code in (400, 404)

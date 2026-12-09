@@ -49,13 +49,3 @@ def mask_phone(number: str | None) -> str:
 
 def last_four(number: str | None) -> str:
     return number[-4:] if number else ""
-
-
-def speak_digits(number: str) -> str:
-    """Spells a number one digit at a time, in groups, so a speech engine reads it slowly."""
-    digits = number.removeprefix("+")
-    if digits.startswith("1") and len(digits) == 11:
-        groups = [digits[0], digits[1:4], digits[4:7], digits[7:]]
-    else:
-        groups = [digits[i : i + 3] for i in range(0, len(digits), 3)]
-    return "plus " + ", ".join(" ".join(group) for group in groups)

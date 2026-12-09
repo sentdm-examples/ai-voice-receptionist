@@ -4,7 +4,6 @@ import io
 import json
 import stat
 from collections.abc import Iterator
-from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,7 @@ from receptionist.config import Settings
 from receptionist.main import build_state
 
 from .conftest import ScriptedLLM, say
-from .sentapi import AGENT_ID, FRONT_DESK, NUMBER, agent, failure, healthy, number, ok, page, webhook
+from .sentapi import AGENT_ID, FRONT_DESK, NUMBER, ON_CALL, agent, failure, healthy, number, ok, page, webhook
 from .standin import Reply, StandIn
 
 KEY = "sent-cli-test-key"
@@ -41,6 +40,7 @@ def config(server: StandIn, **overrides: Any) -> Settings:
         "sent_dm_api_key": KEY,
         "sent_base_url": server.url,
         "front_desk_number": FRONT_DESK,
+        "on_call_number": ON_CALL,
         "llm_api_key": LLM_KEY,
         **overrides,
     }
@@ -64,13 +64,13 @@ def test_agent_create_sends_the_documented_body_and_saves_the_id(
     code, out, err = run(server, "agent", "create", capsys=capsys)
     assert (code, err) == (0, "")
     assert server.sent("POST", "/v3/voice/agents")[0].body == {
-        "name": "Maple Street Dental receptionist",
+        "name": "Cedar Court Apartments receptionist",
         "session_type": "text",
         "speech": {"setting": "standard", "voice": "emma", "language": "en-US"},
         "tools": ["hangup", "transfer"],
         "limits": {"max_call_seconds": 600, "max_concurrent_calls": 5},
-        "transfer_targets": [{"kind": "number", "value": FRONT_DESK}],
-        "fallback": {"kind": "number", "value": FRONT_DESK},
+        "transfer_targets": [{"kind": "number", "value": FRONT_DESK}, {"kind": "number", "value": ON_CALL}],
+        "fallback": {"kind": "number", "value": ON_CALL},
     }
     assert f"id: {AGENT_ID}" in out
     assert "number bind" in out
@@ -85,7 +85,7 @@ def test_agent_create_without_a_front_desk_creates_a_hangup_only_agent(
     server.on("GET", "/v3/voice/agents", page("agents", []))
     server.on("GET", "/v3/voice/voices", ok({"voices": [{"name": "emma"}]}))
     server.on("POST", "/v3/voice/agents", ok(agent(tools=["hangup"], transfer_targets=[], fallback=None), 201))
-    code, out, _ = run(server, "agent", "create", capsys=capsys, front_desk_number="")
+    code, out, _ = run(server, "agent", "create", capsys=capsys, front_desk_number="", on_call_number="")
     body = server.sent("POST", "/v3/voice/agents")[0].body
     assert code == 0
     assert body["tools"] == ["hangup"]
@@ -332,11 +332,11 @@ def test_webhook_register_creates_the_webhook_and_saves_the_secret(
 ) -> None:
     server.on("GET", "/v3/webhooks", page("webhooks", []))
     server.on("POST", "/v3/webhooks", ok({**webhook(), "signing_secret": "whsec_c2VjcmV0$&\\value"}, 201))
-    code, out, _ = run(server, "webhook", "register", "https://dental.example.com/", capsys=capsys)
+    code, out, _ = run(server, "webhook", "register", "https://cedar.example.com/", capsys=capsys)
     assert code == 0
     assert server.sent("POST", "/v3/webhooks")[0].body == {
         "display_name": "AI voice receptionist",
-        "endpoint_url": "https://dental.example.com/webhooks/sent",
+        "endpoint_url": "https://cedar.example.com/webhooks/sent",
         "event_types": ["call", "message"],
     }
     assert env_file.read_text() == "SENT_DM_WEBHOOK_SECRET=whsec_c2VjcmV0$&\\value\n"
@@ -345,7 +345,7 @@ def test_webhook_register_creates_the_webhook_and_saves_the_secret(
 
 
 def test_webhook_register_requires_https(server: StandIn, capsys: pytest.CaptureFixture[str]) -> None:
-    code, _, err = run(server, "webhook", "register", "http://dental.example.com", capsys=capsys)
+    code, _, err = run(server, "webhook", "register", "http://cedar.example.com", capsys=capsys)
     assert code == 1
     assert "must start with https://" in err
     assert server.requests == []
@@ -355,7 +355,7 @@ def test_webhook_register_does_not_create_a_duplicate(
     server: StandIn, env_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     server.on("GET", "/v3/webhooks", page("webhooks", [webhook()]))
-    code, _, err = run(server, "webhook", "register", "https://dental.example.com", capsys=capsys)
+    code, _, err = run(server, "webhook", "register", "https://cedar.example.com", capsys=capsys)
     assert code == 1
     assert "already exists (wh_1)" in err
     assert server.sent("POST", "/v3/webhooks") == []
@@ -387,25 +387,16 @@ def test_webhook_test_needs_a_registered_webhook(server: StandIn, capsys: pytest
 def test_templates_creates_what_is_missing_and_reports_the_state(
     server: StandIn, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    server.on(
-        "GET",
-        "/v3/templates",
-        page(
-            "templates",
-            [
-                {"name": "sent_Appointment_Confirmation_1", "status": "APPROVED"},
-                {"name": "sent_Appointment_Reschedule_1", "status": "APPROVED"},
-            ],
-        ),
-    )
+    server.on("GET", "/v3/templates", page("templates", [{"name": "work_order_update", "status": "APPROVED"}]))
     server.on("POST", "/v3/templates", ok({"name": "x", "status": "PENDING"}, 201))
     code, out, _ = run(server, "templates", capsys=capsys)
     created = [r.body["name"] for r in server.sent("POST", "/v3/templates")]
-    assert created == ["appointment_confirmation_voice", "appointment_rescheduled_voice"]
-    assert "appointment_confirmation_voice: created, status PENDING" in out
-    assert "Confirmation: sent_Appointment_Confirmation_1" in out
-    assert "Reschedule: sent_Appointment_Reschedule_1" in out
-    assert code == 0
+    assert created == ["work_order_alert", "work_order_confirmation"]
+    assert "work_order_confirmation: created, status PENDING" in out
+    assert "work_order_update: already exists, skipped" in out
+    assert "Status update: work_order_update" in out
+    assert "Ticket confirmation: none approved yet" in out
+    assert code == 1
 
 
 def test_templates_summary_counts_the_templates_it_just_created(
@@ -414,9 +405,10 @@ def test_templates_summary_counts_the_templates_it_just_created(
     server.on("GET", "/v3/templates", page("templates", [{"name": "unrelated_template", "status": "APPROVED"}]))
     server.on("POST", "/v3/templates", ok({"name": "x", "status": "APPROVED"}, 201))
     code, out, _ = run(server, "templates", capsys=capsys)
-    assert "appointment_confirmation_voice: created, status APPROVED" in out
-    assert "Confirmation: appointment_confirmation_voice" in out
-    assert "Reschedule: appointment_rescheduled_voice" in out
+    assert "work_order_confirmation: created, status APPROVED" in out
+    assert "Ticket confirmation: work_order_confirmation" in out
+    assert "Status update: work_order_update" in out
+    assert "On-call alert: work_order_alert" in out
     assert code == 0
 
 
@@ -429,34 +421,43 @@ def test_templates_skips_existing_names_and_fails_when_nothing_is_approved(
         page(
             "templates",
             [
-                {"name": "appointment_confirmation_voice", "status": "PENDING"},
-                {"name": "appointment_rescheduled_voice", "status": "PENDING"},
+                {"name": "work_order_confirmation", "status": "PENDING"},
+                {"name": "work_order_update", "status": "PENDING"},
+                {"name": "work_order_alert", "status": "PENDING"},
             ],
         ),
     )
     code, out, _ = run(server, "templates", capsys=capsys)
     assert server.sent("POST", "/v3/templates") == []
-    assert "appointment_confirmation_voice: already exists, skipped" in out
-    assert "Confirmation: none approved yet" in out
+    assert "work_order_confirmation: already exists, skipped" in out
+    assert "Ticket confirmation: none approved yet" in out
     assert code == 1
 
 
-def test_the_template_files_ship_the_five_parameters_the_service_sends() -> None:
-    for name in ("appointment_confirmation_voice", "appointment_rescheduled_voice"):
+def test_the_template_files_ship_the_parameters_the_service_sends() -> None:
+    expected = {
+        "work_order_confirmation": ["tenant_name", "business_name", "ticket_number", "unit", "next_step"],
+        "work_order_update": ["tenant_name", "business_name", "ticket_number", "unit", "status_text"],
+        "work_order_alert": [
+            "business_name",
+            "ticket_number",
+            "unit",
+            "category",
+            "tenant_name",
+            "caller_id",
+            "description",
+        ],
+    }
+    for name in expected:
         path = Path(cli.__file__).parent / "templates" / f"{name}.json"
         definition = json.loads(path.read_text())
-        variables = definition["definition"]["body"]["multiChannel"]["variables"]
-        assert [v["name"] for v in variables] == [
-            "customer_name",
-            "business_name",
-            "appointment_date",
-            "appointment_time",
-            "service_name",
-        ]
+        multi = definition["definition"]["body"]["multiChannel"]
+        variables = multi["variables"]
         assert definition["name"] == name
+        assert [v["name"] for v in variables] == expected[name]
         assert definition["category"] == "UTILITY"
-        text = definition["definition"]["body"]["multiChannel"]["template"]
-        assert all(f"{{{{{i}:variable}}}}" in text for i in range(5))
+        assert [v["id"] for v in variables] == list(range(len(variables)))
+        assert all(f"{{{{{i}:variable}}}}" in multi["template"] for i in range(len(variables)))
 
 
 def checks(out: str) -> dict[str, str]:
@@ -482,7 +483,7 @@ def test_doctor_on_a_ready_account_says_so(server: StandIn, capsys: pytest.Captu
     results = checks(out)
     assert code == 0
     assert {value.split()[0] for value in results.values()} == {"OK"}
-    assert results["Sent API key"].endswith("Sent accepted the key for the account Maple Street Dental.")
+    assert results["Sent API key"].endswith("Sent accepted the key for the account Cedar Court Apartments.")
     assert "Ready for calls." in out
     assert KEY not in out
     assert LLM_KEY not in out
@@ -544,7 +545,7 @@ def test_doctor_without_an_agent_tells_the_owner_to_create_one(
     code, out, _ = run(server, "doctor", capsys=capsys, llm=ScriptedLLM(say("ok")))
     results = checks(out)
     assert code == 1
-    assert "No voice agent named Maple Street Dental receptionist exists" in results["Voice agent"]
+    assert "No voice agent named Cedar Court Apartments receptionist exists" in results["Voice agent"]
     assert "python -m receptionist.cli agent create" in out
     assert results["Number routes to the agent"].startswith("SKIPPED")
 
@@ -648,16 +649,14 @@ def test_doctor_fails_when_no_confirmation_template_is_approved(
     server: StandIn, capsys: pytest.CaptureFixture[str]
 ) -> None:
     healthy(server)
-    server.on(
-        "GET", "/v3/templates", page("templates", [{"name": "appointment_confirmation_voice", "status": "PENDING"}])
-    )
+    server.on("GET", "/v3/templates", page("templates", [{"name": "work_order_confirmation", "status": "PENDING"}]))
     code, out, _ = run(server, "doctor", capsys=capsys, llm=ScriptedLLM(say("ok")), sent_voice_agent_id=AGENT_ID)
     assert code == 1
-    assert "appointment_confirmation_voice is PENDING, sent_Appointment_Confirmation_1 is missing" in out
+    assert "work_order_confirmation is PENDING" in out
     assert "Texts will be blocked." in out
 
 
-def test_doctor_uses_a_sent_template_while_the_custom_one_is_pending(
+def test_doctor_uses_the_next_template_name_while_the_first_is_pending(
     server: StandIn, capsys: pytest.CaptureFixture[str]
 ) -> None:
     healthy(server)
@@ -667,8 +666,10 @@ def test_doctor_uses_a_sent_template_while_the_custom_one_is_pending(
         page(
             "templates",
             [
-                {"name": "appointment_confirmation_voice", "status": "PENDING"},
-                {"name": "sent_Appointment_Confirmation_1", "status": "APPROVED"},
+                {"name": "my_ticket", "status": "PENDING"},
+                {"name": "work_order_confirmation", "status": "APPROVED"},
+                {"name": "work_order_update", "status": "APPROVED"},
+                {"name": "work_order_alert", "status": "APPROVED"},
             ],
         ),
     )
@@ -679,10 +680,9 @@ def test_doctor_uses_a_sent_template_while_the_custom_one_is_pending(
         llm=ScriptedLLM(say("ok")),
         sent_voice_agent_id=AGENT_ID,
         sent_dm_webhook_secret="s",
+        template_work_order="my_ticket,work_order_confirmation",
     )
-    assert (
-        "Using sent_Appointment_Confirmation_1 until appointment_confirmation_voice is approved. It is PENDING." in out
-    )
+    assert "Using work_order_confirmation until my_ticket is approved. It is PENDING." in out
 
 
 def test_doctor_warns_about_us_registration_when_the_number_is_not_10dlc(
@@ -794,15 +794,9 @@ def test_set_env_value_adds_a_missing_newline_before_appending(tmp_path: Path) -
     assert path.read_text() == "A=1\nB=2\n"
 
 
-def next_tuesday(days_ahead: int = 8) -> date:
-    day = date.today() + timedelta(days=days_ahead)
-    return day + timedelta(days=(1 - day.weekday()) % 7)
-
-
 def test_chat_runs_the_real_engine_with_a_fake_call_and_prints_the_text_it_would_send(
     server: StandIn, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    day = next_tuesday().isoformat()
     llm_server = StandIn().start()
 
     def reply(content: str | None, *calls: tuple[str, dict[str, Any]]) -> dict[str, Any]:
@@ -812,17 +806,26 @@ def test_chat_runs_the_real_engine_with_a_fake_call_and_prints_the_text_it_would
         ]
         return {"choices": [{"message": {"content": content, "tool_calls": tool_calls or None}}]}
 
-    booking = {"service": "Filling", "date": day, "time": "10:00", "customer_name": "Emily Carter"}
+    issue = {
+        "tenant_name": "Maria Lopez",
+        "unit": "4B",
+        "category": "Pests",
+        "description": "Ants in the kitchen",
+        "gas_smell": False,
+        "carbon_monoxide_alarm": False,
+        "water_near_outlets": False,
+        "fire_or_smoke": False,
+    }
     try:
         llm_server.on(
             "POST",
             "/v1/chat/completions",
-            reply("Which day suits you?"),
-            reply(None, ("book_appointment", booking)),
-            reply("You are booked, Emily. A text is on its way."),
+            reply("Is there a gas smell or a fire?"),
+            reply(None, ("report_issue", issue)),
+            reply("Your ticket is logged, Maria. A text is on its way."),
             reply("Goodbye.", ("end_call", {})),
         )
-        monkeypatch.setattr("sys.stdin", io.StringIO("I need a filling\nTuesday at ten, Emily Carter\nthat is all\n"))
+        monkeypatch.setattr("sys.stdin", io.StringIO("There are ants in unit 4B\nNo, none of that\nthat is all\n"))
         code, out, err = run(
             server,
             "chat",
@@ -837,10 +840,10 @@ def test_chat_runs_the_real_engine_with_a_fake_call_and_prints_the_text_it_would
     assert code == 0, err
     assert "Chat is a developer tool" in out
     assert "Nothing is sent to Sent" in out
-    assert "Receptionist: Thank you for calling Maple Street Dental." in out
-    assert "Receptionist: You are booked, Emily. A text is on its way." in out
-    assert "[Text to +1 *** *** 0100 with template sent_Appointment_Confirmation_1" in out
-    assert "'appointment_date'" in out
+    assert "Receptionist: Thank you for calling Cedar Court Apartments." in out
+    assert "Receptionist: Your ticket is logged, Maria. A text is on its way." in out
+    assert "[Text to +1 *** *** 0100 with template work_order_confirmation" in out
+    assert "'ticket_number'" in out
     assert "[The call would end here.]" in out
     assert server.requests == []
     assert len(llm_server.requests) == 4
@@ -863,7 +866,7 @@ def test_chat_accepts_a_hidden_caller_and_refuses_a_bad_number(
         llm_server.on(
             "POST", "/v1/chat/completions", {"choices": [{"message": {"content": "I cannot see your number."}}]}
         )
-        monkeypatch.setattr("sys.stdin", io.StringIO("book me\n"))
+        monkeypatch.setattr("sys.stdin", io.StringIO("my sink leaks\n"))
         code, out, _ = run(
             server,
             "chat",

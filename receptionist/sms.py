@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import update
 
 from .db import Database
-from .errors import explain_exception
+from .errors import ambiguous_failure, explain_exception
 from .messages import replay_unapplied
 from .models import WorkOrder
 from .phone import is_e164, mask_phone
@@ -117,7 +117,15 @@ class WorkOrderSms:
             log.warning(
                 "Text for work order %s to %s failed: %s", order.ticket, mask_phone(order.text_to), explained.message
             )
-            self._save(order, status="failed", template=template, code=explained.code, reason=explained.text())
+            self._save(
+                order,
+                status="failed",
+                template=template,
+                code=explained.code,
+                reason=explained.text(),
+                # An ambiguous failure keeps the key: the retry may be a replay.
+                attempt=not ambiguous_failure(exc),
+            )
             return SmsOutcome(False, explained.message)
         try:
             self._save(order, status="queued", template=template, message_id=message_id)

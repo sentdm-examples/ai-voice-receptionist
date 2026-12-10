@@ -5,13 +5,22 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import pytest
+import sent_dm
 from sqlalchemy import update
 
+from receptionist.errors import AcceptedWithoutId
 from receptionist.models import WorkOrder
 
 from .conftest import APPROVED, CALLER, ON_CALL, OTHER, Env, World
 from .maintenance import GAS, report, stored
+from .test_sms import api_error
+
+
+def timeout() -> sent_dm.APITimeoutError:
+    """The failure Sent never answers: the send may or may not have landed."""
+    return sent_dm.APITimeoutError(request=httpx.Request("POST", "https://api.sent.dm/v3/messages"))
 
 
 def force(world: World, ticket: str, **values: object) -> None:
@@ -107,7 +116,7 @@ def test_a_failed_text_keeps_the_ticket_and_saves_the_failure(world: World) -> N
 
 def test_a_resend_after_a_failure_uses_a_new_idempotency_key(world: World) -> None:
     order = report(world).work_order
-    world.sms.errors.append(RuntimeError("down"))
+    world.sms.errors.append(api_error(400, "VALIDATION_008"))
     service = world.state.work_order_sms
     service.send(order.ticket)
     assert service.send(order.ticket).ok
@@ -115,6 +124,42 @@ def test_a_resend_after_a_failure_uses_a_new_idempotency_key(world: World) -> No
     assert request.idempotency_key == "workorder-WO-1001-r1-a1"
     row = stored(world, order.ticket)
     assert (row.sms_status, row.sms_attempts, row.sms_reason) == ("queued", 2, None)
+
+
+def test_a_timeout_keeps_the_key_because_sent_may_have_sent_it(world: World) -> None:
+    """A timeout leaves the outcome unknown, so the retry must carry the same key (#10)."""
+    order = report(world).work_order
+    world.sms.errors.append(timeout())
+    service = world.state.work_order_sms
+    assert not service.send(order.ticket).ok
+    assert service.send(order.ticket).ok
+    assert [request.idempotency_key for request in world.sms.requests] == ["workorder-WO-1001-r1"]
+    row = stored(world, order.ticket)
+    assert (row.sms_status, row.sms_attempts) == ("queued", 1)
+
+
+def test_a_server_error_keeps_the_key_as_well(world: World) -> None:
+    """A 5xx does not say whether the send was applied, so the key must not rotate (#10)."""
+    order = report(world).work_order
+    world.sms.errors.append(api_error(503, "INTERNAL_001"))
+    service = world.state.work_order_sms
+    assert not service.send(order.ticket).ok
+    assert service.send(order.ticket).ok
+    assert [request.idempotency_key for request in world.sms.requests] == ["workorder-WO-1001-r1"]
+    row = stored(world, order.ticket)
+    assert (row.sms_status, row.sms_attempts) == ("queued", 1)
+
+
+def test_an_answer_without_a_message_id_keeps_the_key(world: World) -> None:
+    """Sent accepted the request but named no message id, so the text may exist (#10)."""
+    order = report(world).work_order
+    world.sms.errors.append(AcceptedWithoutId("Sent accepted the request without a message id."))
+    service = world.state.work_order_sms
+    assert not service.send(order.ticket).ok
+    assert service.send(order.ticket).ok
+    assert [request.idempotency_key for request in world.sms.requests] == ["workorder-WO-1001-r1"]
+    row = stored(world, order.ticket)
+    assert (row.sms_status, row.sms_attempts) == ("queued", 1)
 
 
 def test_a_resend_after_success_is_not_possible(world: World) -> None:

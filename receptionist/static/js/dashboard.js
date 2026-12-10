@@ -22,6 +22,7 @@ let workOrders = [];
 let messages = [];
 let callTab = 'all';
 let workOrderTab = 'open';
+let workOrderQuery = '';
 let messageTab = 'open';
 let signature = '';
 let animateCalls = true;
@@ -66,7 +67,7 @@ function renderCallList() {
 }
 
 function renderWorkOrderList() {
-  renderWorkOrders(workOrderList, workOrders, workOrderTab, animateWorkOrders, openWorkOrder);
+  renderWorkOrders(workOrderList, workOrders, workOrderTab, animateWorkOrders, openWorkOrder, workOrderQuery);
   animateWorkOrders = false;
 }
 
@@ -105,6 +106,14 @@ function drawWorkOrderTabs() {
     workOrderTab = id;
     animateWorkOrders = true;
     drawWorkOrderTabs();
+    renderWorkOrderList();
+  });
+}
+
+function wireWorkOrderSearch() {
+  const field = /** @type {HTMLInputElement} */ ($('#work-order-search'));
+  field.addEventListener('input', () => {
+    workOrderQuery = field.value;
     renderWorkOrderList();
   });
 }
@@ -199,6 +208,7 @@ async function start() {
 
   drawCallTabs();
   drawWorkOrderTabs();
+  wireWorkOrderSearch();
   drawMessageTabs();
   loadReadiness(false);
   initWebCall();

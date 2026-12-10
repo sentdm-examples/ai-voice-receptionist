@@ -355,3 +355,18 @@ def test_a_skipped_text_has_a_readable_label() -> None:
         f"{imports('f')}\nconsole.log(JSON.stringify([f.textStatusLabel('skipped'), f.textStatusTone('skipped')]));"
     )
     assert run_node(script) == ["skipped", "info"]
+
+
+def test_the_work_order_search_has_a_label_and_filters_on_what_the_row_shows() -> None:
+    page = (JS.parent / "index.html").read_text()
+    assert re.search(r'<label for="work-order-search">[^<]+</label>', page)
+    assert 'id="work-order-search" type="search"' in page
+    script = (JS / "workorders.js").read_text()
+    match = re.search(r"export function workOrderMatchesSearch\(order, query\) \{(.*?)\n\}", script, re.S)
+    assert match is not None
+    body = match.group(1)
+    for field in ("order.ticket", "order.unit", "order.tenantName", "order.category"):
+        assert field in body
+    assert "phone" not in body.lower()
+    assert "No ticket matches" in script
+    assert "workOrderQuery" in (JS / "dashboard.js").read_text()

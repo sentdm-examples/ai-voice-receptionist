@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import api, voice_server, webhooks
 from .auth import AdminAuth
+from .breaker import BreakerLLM
 from .calllog import CallLog
 from .calls import CallManager
 from .clock import Clock, SystemClock
@@ -69,7 +70,11 @@ def build_state(
     sent = SentClient(settings.sent_dm_api_key, settings.sent_sandbox, settings.sent_base_url)
     gateway = gateway or sent
     admin = admin or sent
-    llm = llm or create_llm(settings)
+    llm = llm or BreakerLLM(
+        create_llm(settings),
+        failure_threshold=settings.llm_breaker_threshold,
+        cooldown_seconds=settings.llm_breaker_cooldown_seconds,
+    )
     work_orders = WorkOrderService(
         db,
         schedule,

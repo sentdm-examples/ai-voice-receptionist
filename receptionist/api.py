@@ -41,6 +41,7 @@ from .schemas import (
 from .sms import RETRYABLE_TEXT
 from .state import AppState, get_session, get_state
 from .webcall import SENT_UNREACHABLE, find_web_call, mint_token
+from .workorders import work_orders_csv
 
 State = Annotated[AppState, Depends(get_state)]
 DbSession = Annotated[Session, Depends(get_session)]
@@ -188,6 +189,16 @@ def get_call(call_id: str, state: State, session: DbSession) -> CallDetailView:
 @admin.get("/work-orders")
 def list_work_orders(state: State) -> list[WorkOrderView]:
     return [work_order_view(order) for order in state.work_orders.list_for_admin(LIST_LIMIT)]
+
+
+@admin.get("/work-orders.csv")
+def export_work_orders(state: State) -> Response:
+    body = work_orders_csv(state.work_orders.list_for_admin(LIST_LIMIT))
+    return Response(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="work-orders.csv"'},
+    )
 
 
 @admin.get("/work-orders/{ticket}")

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import dataclasses
+import io
 import time
 from datetime import UTC, datetime
 
@@ -20,6 +22,7 @@ from .maintenance import GAS, NO, report
 
 ROUTES = [
     ("get", "/api/admin/work-orders", None),
+    ("get", "/api/admin/work-orders.csv", None),
     ("get", "/api/admin/work-orders/WO-1001", None),
     ("post", "/api/admin/work-orders/WO-1001/status", {"status": "resolved"}),
     ("post", "/api/admin/work-orders/WO-1001/resend-text", None),
@@ -41,6 +44,12 @@ def force(env: Env, ticket: str, **values: object) -> None:
     with env.state.db.session() as session:
         session.execute(update(WorkOrder).where(WorkOrder.id == order.id).values(**values))
         session.commit()
+
+
+def csv_rows(env: Env) -> list[list[str]]:
+    response = env.client.get("/api/admin/work-orders.csv")
+    assert response.status_code == 200
+    return list(csv.reader(io.StringIO(response.text)))
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ROUTES)
@@ -126,6 +135,64 @@ def test_a_failed_text_shows_on_the_list_with_its_reason(env: Env) -> None:
     assert row["smsStatus"] == "failed"
     assert row["smsReason"]
     assert row["status"] == "open"
+
+
+def test_the_csv_is_a_download_with_a_header_row(env: Env) -> None:
+    response = env.client.get("/api/admin/work-orders.csv")
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == 'attachment; filename="work-orders.csv"'
+    assert csv_rows(env) == [
+        ["ticket", "created", "urgency", "status", "category", "unit", "tenant", "description", "text status"]
+    ]
+
+
+def test_the_csv_has_the_same_rows_as_the_list(env: Env) -> None:
+    for unit, safety in [("1A", NO), ("2A", GAS), ("3A", NO)]:
+        env.clock.advance(minutes=1)
+        report(env, unit=unit, safety=safety)
+    listed = [row["ticket"] for row in env.client.get("/api/admin/work-orders").json()]
+    assert [row[0] for row in csv_rows(env)[1:]] == listed
+
+
+def test_the_csv_shows_the_columns_of_a_ticket(env: Env) -> None:
+    order = report(env).work_order
+    [_, row] = csv_rows(env)
+    assert row[0] == "WO-1001"
+    assert datetime.fromisoformat(row[1]) == order.created_at
+    assert row[2:7] == ["routine", "open", "Pests", "4B", "Maria Lopez"]
+    assert row[7] == order.description
+    assert row[8] == order.sms_status
+
+
+def test_the_csv_leaves_out_the_phone_number(env: Env) -> None:
+    report(env)
+    text = env.client.get("/api/admin/work-orders.csv").text
+    assert CALLER not in text
+    assert CALLER[-4:] not in text
+
+
+@pytest.mark.parametrize("description", ["=1+1", '=HYPERLINK("http://example.com")', "+1 leak", "-2 drips", "@SUM(A1)"])
+def test_a_formula_in_the_csv_comes_out_as_text(env: Env, description: str) -> None:
+    order = report(env).work_order
+    force(env, order.ticket, description=description)
+    [_, row] = csv_rows(env)
+    assert row[7] == "'" + description
+
+
+def test_every_cell_of_the_csv_is_escaped(env: Env) -> None:
+    order = report(env).work_order
+    force(env, order.ticket, tenant_name="=cmd", unit="-4B", category="@x")
+    [_, row] = csv_rows(env)
+    assert (row[4], row[5], row[6]) == ("'@x", "'-4B", "'=cmd")
+
+
+def test_commas_quotes_and_line_breaks_survive_the_csv(env: Env) -> None:
+    order = report(env).work_order
+    tricky = 'Leak, bad. She said "now"\nand then\r\nagain'
+    force(env, order.ticket, description=tricky)
+    [header, row] = csv_rows(env)
+    assert len(row) == len(header)
+    assert row[7] == tricky
 
 
 def test_the_detail_shows_full_numbers_the_description_and_the_safety_answers(env: Env) -> None:

@@ -5,7 +5,9 @@ The rules that protect a caller or the office live here or in tools.py, never in
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import re
 import unicodedata
@@ -47,6 +49,8 @@ MAX_DESCRIPTION = 500
 MAX_STORED_DESCRIPTION = 2000
 NAME_PUNCTUATION = frozenset(" '-.")
 PUNCTUATION_RUN = re.compile(r"[ '\-.]{3,}")
+CSV_COLUMNS = ("ticket", "created", "urgency", "status", "category", "unit", "tenant", "description", "text status")
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _plausible_name(name: str) -> bool:
@@ -162,6 +166,32 @@ def parse_ticket(text: str) -> int | None:
 
 def spoken_ticket(order: WorkOrder) -> str:
     return "W O " + " ".join(str(TICKET_OFFSET + order.id))
+
+
+def csv_cell(value: str) -> str:
+    """A spreadsheet runs a cell that starts with = + - or @ as a formula. A leading quote makes it plain text."""
+    return f"'{value}" if value.startswith(FORMULA_STARTS) else value
+
+
+def work_orders_csv(orders: list[WorkOrder]) -> str:
+    """The work orders as CSV, one row per ticket. The phone number is left out on purpose."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(CSV_COLUMNS)
+    for order in orders:
+        row = (
+            order.ticket,
+            order.created_at.isoformat(),
+            order.urgency,
+            order.status,
+            order.category,
+            order.unit,
+            order.tenant_name,
+            order.description,
+            order.sms_status,
+        )
+        writer.writerow([csv_cell(value) for value in row])
+    return out.getvalue()
 
 
 @dataclass(frozen=True)

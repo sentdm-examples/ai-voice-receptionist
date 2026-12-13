@@ -174,6 +174,8 @@ async function start() {
     });
   }
 
+  /** @type {HTMLAnchorElement} */ ($('#work-orders-csv')).href = '/api/admin/work-orders.csv';
+
   openCall = initCallDetails();
   openWorkOrder = initWorkOrderDetails({
     onChange: refresh,

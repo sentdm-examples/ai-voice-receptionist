@@ -129,6 +129,7 @@ def test_the_work_order_scripts_only_call_routes_that_exist() -> None:
             used.add(re.sub(r"\$\{[^}]*\}", "{ticket}", found))
     assert used == {
         "/api/admin/work-orders",
+        "/api/admin/work-orders.csv",
         "/api/admin/work-orders/{ticket}",
         "/api/admin/work-orders/{ticket}/status",
         "/api/admin/work-orders/{ticket}/resend-text",

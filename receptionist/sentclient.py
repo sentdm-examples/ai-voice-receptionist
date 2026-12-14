@@ -12,7 +12,7 @@ from typing import Any, Protocol
 
 import sent_dm
 
-from .errors import MissingApiKeyError
+from .errors import AcceptedWithoutId, MissingApiKeyError
 
 log = logging.getLogger("receptionist")
 
@@ -270,7 +270,7 @@ class SentClient:
         recipients = response.data.recipients if response.data else None
         message_id = recipients[0].message_id if recipients else None
         if not message_id:
-            raise RuntimeError("Sent accepted the request without a message id.")
+            raise AcceptedWithoutId("Sent accepted the request without a message id.")
         return message_id
 
     def template_statuses(self) -> dict[str, str]:

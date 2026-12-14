@@ -157,6 +157,8 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_timeout_seconds: float = 12.0
     llm_max_retries: int = 2
+    llm_breaker_threshold: int = 3
+    llm_breaker_cooldown_seconds: float = 30.0
 
     admin_password: str = ""
     trust_proxy: str = ""
@@ -372,6 +374,20 @@ class Settings(BaseSettings):
     def _retries(cls, value: int) -> int:
         if not 0 <= value <= 5:
             raise ValueError("The retry count must be between 0 and 5.")
+        return value
+
+    @field_validator("llm_breaker_threshold")
+    @classmethod
+    def _breaker_threshold(cls, value: int) -> int:
+        if not 1 <= value <= 20:
+            raise ValueError("The language model breaker threshold must be between 1 and 20 failures.")
+        return value
+
+    @field_validator("llm_breaker_cooldown_seconds")
+    @classmethod
+    def _breaker_cooldown(cls, value: float) -> float:
+        if not 0 <= value <= 600:
+            raise ValueError("The language model breaker cooldown must be between 0 and 600 seconds.")
         return value
 
     @field_validator("port")

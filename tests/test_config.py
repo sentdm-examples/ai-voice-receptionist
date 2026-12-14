@@ -82,6 +82,8 @@ def test_an_env_file_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ("llm_base_url", "api.example.com", "http:// or https://"),
         ("llm_timeout_seconds", 0, "between 0.05 and 60"),
         ("llm_max_retries", 9, "between 0 and 5"),
+        ("llm_breaker_threshold", 0, "between 1 and 20"),
+        ("llm_breaker_cooldown_seconds", -1, "between 0 and 600"),
         ("port", 70000, "between 1 and 65535"),
     ],
 )

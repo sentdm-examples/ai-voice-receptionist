@@ -236,6 +236,7 @@ Every setting is an environment variable, and [.env.example](.env.example) lists
 | `FILLER_SECONDS` | How long the model can take before the assistant says "One moment." 4 by default. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | `anthropic` or `openai`, the key, the model and an optional compatible base URL. |
 | `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES` | The total time budget for one model answer and the retries for transient errors. 12 and 2 by default. |
+| `LLM_BREAKER_THRESHOLD`, `LLM_BREAKER_COOLDOWN_SECONDS` | Consecutive outages (1 to 20) that open the model circuit breaker, and seconds (0 to 600) before a probe runs. 3 and 30 by default. |
 | `TEMPLATE_WORK_ORDER`, `TEMPLATE_WORK_ORDER_UPDATE`, `TEMPLATE_WORK_ORDER_ALERT` | The names of the ticket text, the status update text and the on-call alert text. |
 | `ADMIN_PASSWORD` | Locks the admin page and its API. At least 10 characters. The app refuses to start with a shorter or an empty one, except for a local run where `HOST` is `127.0.0.1`, `::1` or `localhost`, outside Vercel and outside `serve` mode. There an empty password leaves the page open and the app warns. |
 | `TRUST_PROXY` | The number of proxies in front of the app, such as `1`, so the login lockout and the secure cookie use the forwarded address. Empty means none, except on Vercel, where it is `1` unless set. A value that is set wins, so `0` switches it off. Set it only when a proxy overwrites `X-Forwarded-For` and `X-Forwarded-Proto`, because the app believes them. |

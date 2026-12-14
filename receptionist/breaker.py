@@ -38,6 +38,7 @@ class BreakerLLM:
         self._failures = 0
         self._opened_at: float | None = None
         self._probe_in_flight = False
+        self._epoch = 0
 
     @property
     def state(self) -> BreakerState:
@@ -61,21 +62,24 @@ class BreakerLLM:
             self._probe_in_flight = True
             is_probe = True
 
+        epoch = self._epoch
         try:
             completion = await self._inner.complete(system, messages, tools)
         except LLMError as error:
             if is_probe:
                 self._probe_in_flight = False
-            if error.kind in OUTAGE_KINDS:
-                self._failures += 1
-                if is_probe or self._failures >= self._failure_threshold:
-                    self._state = "open"
-                    self._opened_at = self._clock()
-            elif is_probe:
-                # An auth or bad_request reply means the provider answered.
-                self._failures = 0
-                self._state = "closed"
-                self._opened_at = None
+            if is_probe or epoch == self._epoch:
+                if error.kind in OUTAGE_KINDS:
+                    self._failures += 1
+                    if is_probe or self._failures >= self._failure_threshold:
+                        self._state = "open"
+                        self._opened_at = self._clock()
+                        self._epoch += 1
+                elif is_probe:
+                    # An auth or bad_request reply means the provider answered.
+                    self._failures = 0
+                    self._state = "closed"
+                    self._opened_at = None
             raise
         except BaseException:
             if is_probe:
@@ -84,9 +88,11 @@ class BreakerLLM:
 
         if is_probe:
             self._probe_in_flight = False
-        self._failures = 0
-        self._state = "closed"
-        self._opened_at = None
+        # Ignore stale successes from calls started before the breaker opened.
+        if is_probe or epoch == self._epoch:
+            self._failures = 0
+            self._state = "closed"
+            self._opened_at = None
         return completion
 
     async def aclose(self) -> None:

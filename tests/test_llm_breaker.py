@@ -191,3 +191,86 @@ def test_build_state_wires_breaker_settings(make_world: Callable[..., World]) ->
         assert state.llm._cooldown_seconds == 45.0
     finally:
         state.db.dispose()
+
+
+@pytest.mark.anyio
+async def test_slow_call_started_before_open_does_not_close_breaker() -> None:
+    clock = ManualClock()
+    slow_started = asyncio.Event()
+    release_slow = asyncio.Event()
+    calls = 0
+
+    class SlowThenOutageLLM:
+        async def complete(self, system: str, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Completion:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                slow_started.set()
+                await release_slow.wait()
+                return Completion(text="late")
+            raise LLMError("timeout", "outage")
+
+        async def aclose(self) -> None:
+            return None
+
+    breaker = BreakerLLM(SlowThenOutageLLM(), failure_threshold=2, cooldown_seconds=30.0, clock=clock)
+    slow_task = asyncio.create_task(breaker.complete("sys", [Message("user", "slow")], []))
+    await slow_started.wait()
+
+    for _ in range(2):
+        with pytest.raises(LLMError):
+            await breaker.complete("sys", [Message("user", "fail")], [])
+    assert breaker.state == "open"
+
+    release_slow.set()
+    assert await slow_task == Completion(text="late")
+    assert breaker.state == "open"
+
+    with pytest.raises(LLMError) as open_exc:
+        await breaker.complete("sys", [Message("user", "blocked")], [])
+    assert open_exc.value.kind == "timeout"
+    assert calls == 3
+
+
+@pytest.mark.anyio
+async def test_slow_failure_started_before_open_does_not_extend_cooldown() -> None:
+    clock = ManualClock(100.0)
+    slow_started = asyncio.Event()
+    release_slow = asyncio.Event()
+    calls = 0
+
+    class SlowFailureLLM:
+        async def complete(self, system: str, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Completion:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                slow_started.set()
+                await release_slow.wait()
+                raise LLMError("timeout", "late failure")
+            if calls <= 3:
+                raise LLMError("timeout", "outage")
+            return Completion(text="recovered")
+
+        async def aclose(self) -> None:
+            return None
+
+    breaker = BreakerLLM(SlowFailureLLM(), failure_threshold=2, cooldown_seconds=30.0, clock=clock)
+    slow_task = asyncio.create_task(breaker.complete("sys", [Message("user", "slow")], []))
+    await slow_started.wait()
+
+    for _ in range(2):
+        with pytest.raises(LLMError):
+            await breaker.complete("sys", [Message("user", "fail")], [])
+    assert breaker.state == "open"
+
+    clock.advance(25.0)
+    release_slow.set()
+    with pytest.raises(LLMError, match="late failure"):
+        await slow_task
+
+    clock.advance(5.0)
+    state_half: str = breaker.state
+    assert state_half == "half_open"
+    assert await breaker.complete("sys", [Message("user", "probe")], []) == Completion(text="recovered")
+    state_closed: str = breaker.state
+    assert state_closed == "closed"

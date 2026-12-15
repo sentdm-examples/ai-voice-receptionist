@@ -30,6 +30,10 @@ The admin page, behind the login, is also the only code that changes the status 
 
 A second report joins an open ticket only from the same number. On Postgres, reports from one number take turns through an advisory lock. That lock has not been exercised against a real Postgres server.
 
+## Call data retention
+
+Every call keeps a row with the caller number, the transcript turns and the call events. By default they are kept forever, so existing deployments lose nothing on upgrade. Set `CALL_RETENTION_DAYS` to a number of days and the hourly pruner deletes calls that ended longer ago than that, together with their transcript and events, in small batches with the oldest first. A call that has not ended is never deleted. Work orders and office messages are business records and are not touched, even when they came from a deleted call. They keep its `call_id` as a plain reference. Webhook events are pruned after 30 days regardless of this setting.
+
 ## Webhooks
 
 Signatures are checked in constant time over the raw body with the secret Sent returned. Both `webhook-*` and `x-webhook-*` headers are read, and requests more than five minutes from the clock are refused.

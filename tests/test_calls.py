@@ -10,7 +10,9 @@ from sqlalchemy import select
 
 from receptionist.calllog import CallEventData, call_event_from_document
 from receptionist.calls import SessionInfo
+from receptionist.llm import ToolCall
 from receptionist.models import Call
+from receptionist.tools import CallContext
 
 from .conftest import CALLER, FRONT_DESK, ON_CALL, OTHER, FakePort, World, call, say
 
@@ -351,3 +353,48 @@ async def test_calls_over_the_limit_go_to_the_on_call_team_first(make_world: Cal
     await world.state.manager.start(port, info("vs_2", "call_2", OTHER))
     assert port.said == ["We are very busy at the moment. Let me put you through to the on-call team."]
     assert port.events[-1] == ("transfer", ON_CALL)
+
+
+SCHEDULE = "Mon-Thu:+12125550100; Fri-Sun:+12125550101"
+MON_NUMBER = "+12125550100"
+FRI_NUMBER = "+12125550101"
+FRIDAY = datetime(2026, 12, 4, 15, 0, tzinfo=UTC)
+MONDAY = datetime(2026, 12, 7, 15, 0, tzinfo=UTC)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("moment", "number"), [(FRIDAY, FRI_NUMBER), (MONDAY, MON_NUMBER)])
+async def test_a_call_over_the_limit_transfers_to_the_weekday_number(
+    make_world: Callable[..., World], moment: datetime, number: str
+) -> None:
+    world = make_world(max_concurrent_calls=1, on_call_schedule=SCHEDULE)
+    world.clock.set(moment)
+    await world.state.manager.start(FakePort(), info("vs_1", "call_1"))
+    port = FakePort()
+    await world.state.manager.start(port, info("vs_2", "call_2", OTHER))
+    assert port.said == ["We are very busy at the moment. Let me put you through to the on-call team."]
+    assert port.events[-1] == ("transfer", number)
+    assert world.state.manager.fallback() == (number, "the on-call team")
+    assert world.state.manager.limits().front_desk == number
+
+
+def test_a_day_without_a_schedule_entry_uses_the_on_call_fallback(make_world: Callable[..., World]) -> None:
+    world = make_world(on_call_number=ON_CALL, on_call_schedule="Fri-Sun:+12125550101")
+    world.clock.set(FRIDAY)
+    assert world.state.manager.fallback() == (FRI_NUMBER, "the on-call team")
+    world.clock.set(MONDAY)
+    assert world.state.manager.fallback() == (ON_CALL, "the on-call team")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("moment", "number"), [(FRIDAY, FRI_NUMBER), (MONDAY, MON_NUMBER)])
+async def test_an_emergency_transfer_matches_the_scheduled_number(
+    make_world: Callable[..., World], moment: datetime, number: str
+) -> None:
+    world = make_world(on_call_schedule=SCHEDULE)
+    world.clock.set(moment)
+    request = ToolCall("t1", "report_issue", issue(gas_smell=True))
+    result = await world.state.toolbox.run(CallContext(call_id="call_x", caller=CALLER), request)
+    assert result.transfer is not None
+    assert result.transfer.number == number
+    assert result.transfer.label == "the on-call team"

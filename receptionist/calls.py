@@ -70,8 +70,9 @@ class CallManager:
         """Where a call goes when the assistant cannot carry on, and what to call it. The tenant line sends it to
         the on-call team, because a failure can come at any hour and a caller may be in danger."""
         settings = self.settings
-        if settings.on_call_number:
-            return settings.on_call_number, "the on-call team"
+        number = self.schedule.on_call_number(self.clock.now(), settings.on_call_number)
+        if number:
+            return number, "the on-call team"
         return settings.front_desk_number or None, "the front desk"
 
     def text_recipient(self, caller: str | None, called: str | None) -> str:
@@ -105,7 +106,7 @@ class CallManager:
             caller=context.caller,
             rules=settings.triage_rules,
             has_front_desk=bool(settings.front_desk_number),
-            has_on_call=bool(settings.on_call_number),
+            has_on_call=bool(self.schedule.on_call_number(self.clock.now(), settings.on_call_number)),
         )
 
     def build(self, ctx: CallContext, port: SpeechPort, recorder: Recorder | None = None) -> Conversation:

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -27,6 +28,7 @@ CATEGORY_LABEL = re.compile(r"^[A-Za-z][A-Za-z0-9 ,'&/\-]{1,59}$")
 URGENCIES = ("emergency", "urgent", "routine")
 ACTIONS = ("transfer", "alert", "next_day")
 MAX_TRIAGE_RULES = 40
+ON_CALL_ROLLOVER_HOUR = 6
 
 Windows = dict[int, tuple[tuple[int, int], ...]]
 
@@ -204,16 +206,49 @@ def parse_dates(text: str) -> frozenset[date]:
     return frozenset(days)
 
 
+def parse_on_call_schedule(text: str, validate_number: Callable[[str, str], str] | None = None) -> dict[int, str]:
+    """Parses entries such as `Mon-Thu:+12125550100; Fri-Sun:+12125550101` into weekday numbers."""
+    found: dict[int, str] = {}
+    entries = [entry.strip() for entry in text.split(";") if entry.strip()]
+    for entry in entries:
+        days_part, separator, number = entry.partition(":")
+        days_part = days_part.strip()
+        number = number.strip()
+        if not separator or not days_part or not number:
+            raise ValueError(
+                f"'{entry}' is not an on-call entry. Write it as Mon-Thu:+12125550100; Fri-Sun:+12125550101."
+            )
+        try:
+            days = _parse_days(days_part)
+            if validate_number is not None:
+                number = validate_number(number, entry)
+        except ValueError as error:
+            raise ValueError(f"'{entry}' is not a valid on-call entry: {error}") from None
+        for day in days:
+            if day in found:
+                raise ValueError(f"'{entry}' assigns {DAY_NAMES[day]} again. Each weekday may have only one number.")
+            found[day] = number
+    return found
+
+
 class Schedule:
     """The opening hours of the office. Pure functions of the inputs, so every rule is testable."""
 
-    def __init__(self, *, timezone: str, windows: Windows, closed_dates: frozenset[date] = frozenset()) -> None:
+    def __init__(
+        self,
+        *,
+        timezone: str,
+        windows: Windows,
+        closed_dates: frozenset[date] = frozenset(),
+        on_call: Mapping[int, str] | None = None,
+    ) -> None:
         try:
             self.tz = ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError(f"'{timezone}' is not a time zone name. Use a name such as America/New_York.") from None
         self.windows = windows
         self.closed_dates = closed_dates
+        self.on_call = dict(on_call or {})
 
     def local(self, moment: datetime) -> datetime:
         return moment.astimezone(self.tz)
@@ -227,6 +262,17 @@ class Schedule:
         if not self.windows.get(day.weekday()):
             return f"We are closed on {DAY_NAMES[day.weekday()]}s."
         return None
+
+    def on_call_day(self, now: datetime) -> int:
+        """The weekday an on-call shift belongs to. Before 06:00 local it is the previous day's shift."""
+        local = self.local(now)
+        day = local.date()
+        if local.hour < ON_CALL_ROLLOVER_HOUR:
+            day -= timedelta(days=1)
+        return day.weekday()
+
+    def on_call_number(self, now: datetime, fallback: str = "") -> str:
+        return self.on_call.get(self.on_call_day(now), fallback)
 
     def is_open(self, now: datetime) -> bool:
         """Whether the office is open at `now`: not a closed date, and inside a window of that weekday."""

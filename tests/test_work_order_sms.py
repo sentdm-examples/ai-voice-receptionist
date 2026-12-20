@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import update
@@ -342,3 +343,52 @@ def test_an_event_changes_only_the_ticket_that_owns_the_message(env: Env) -> Non
     env.message_event("msg-2", "delivered")
     assert stored(env, order.ticket).sms_status == "delivered"
     assert stored(env, other.ticket).sms_status == "queued"
+
+
+SCHEDULE = "Mon-Thu:+12125550100; Fri-Sun:+12125550101"
+MON_NUMBER = "+12125550100"
+FRI_NUMBER = "+12125550101"
+FRIDAY = datetime(2026, 12, 4, 15, 0, tzinfo=UTC)
+MONDAY = datetime(2026, 12, 7, 15, 0, tzinfo=UTC)
+MONDAY_AFTER_MIDNIGHT = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("moment", "number"),
+    [(FRIDAY, FRI_NUMBER), (MONDAY, MON_NUMBER), (MONDAY_AFTER_MIDNIGHT, FRI_NUMBER)],
+)
+def test_an_urgent_alert_goes_to_the_weekday_number(
+    make_world: Callable[..., World], moment: datetime, number: str
+) -> None:
+    world = make_world(on_call_schedule=SCHEDULE)
+    world.clock.set(moment)
+    order = report(world, category="Lockout").work_order
+    outcome = world.state.work_order_sms.alert(order.ticket)
+    assert outcome.ok
+    [request] = world.sms.requests
+    assert request.to == number
+    assert world.state.manager.fallback() == (number, "the on-call team")
+
+
+def test_an_urgent_alert_on_an_unlisted_day_uses_the_fallback(make_world: Callable[..., World]) -> None:
+    world = make_world(on_call_number=ON_CALL, on_call_schedule="Fri-Sun:+12125550101")
+    world.clock.set(FRIDAY)
+    friday = report(world, category="Lockout").work_order
+    assert world.state.work_order_sms.alert(friday.ticket).ok
+    assert world.sms.requests[-1].to == FRI_NUMBER
+    world.clock.set(MONDAY)
+    monday = report(world, unit="5C", category="Lockout").work_order
+    assert world.state.work_order_sms.alert(monday.ticket).ok
+    assert world.sms.requests[-1].to == ON_CALL
+
+
+def test_an_urgent_alert_with_no_number_for_today_flags_the_ticket(make_world: Callable[..., World]) -> None:
+    world = make_world(on_call_number="", on_call_schedule="Fri-Sun:+12125550101")
+    world.clock.set(FRIDAY)
+    friday = report(world, category="Lockout").work_order
+    assert world.state.work_order_sms.alert(friday.ticket).ok
+    world.clock.set(MONDAY)
+    monday = report(world, unit="5C", category="Lockout").work_order
+    outcome = world.state.work_order_sms.alert(monday.ticket)
+    assert outcome.skipped
+    assert stored(world, monday.ticket).needs_office is True

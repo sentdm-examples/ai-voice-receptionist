@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import sent_dm
@@ -108,21 +109,33 @@ def check_agent(settings: Settings, agents: list[AgentInfo]) -> tuple[Check, Age
             ),
             agent,
         )
-    numbers = [number for number in dict.fromkeys((settings.front_desk_number, settings.on_call_number)) if number]
+    on_call_numbers = [
+        number for number in dict.fromkeys((settings.on_call_number, *settings.on_call_numbers)) if number
+    ]
+    numbers = [number for number in dict.fromkeys((settings.front_desk_number, *on_call_numbers)) if number]
     if numbers and ("transfer" not in agent.tools or any(number not in agent.transfer_targets for number in numbers)):
         both = len(numbers) > 1
+        if settings.on_call_schedule:
+            fix = (
+                "Run python -m receptionist.cli agent update so the front desk and every scheduled on-call number "
+                "are transfer targets."
+                if settings.front_desk_number
+                else "Run python -m receptionist.cli agent update so every scheduled on-call number is a "
+                "transfer target."
+            )
+        else:
+            fix = "Run python -m receptionist.cli agent update so " + (
+                "the front desk and the on-call number are transfer targets."
+                if both
+                else "the front desk is a transfer target."
+            )
         return (
             _check(
                 "voice_agent",
                 label,
                 WARN,
                 f"The agent {agent.name} cannot transfer to {', '.join(mask_phone(number) for number in numbers)}.",
-                "Run python -m receptionist.cli agent update so "
-                + (
-                    "the front desk and the on-call number are transfer targets."
-                    if both
-                    else "the front desk is a transfer target."
-                ),
+                fix,
             ),
             agent,
         )
@@ -355,9 +368,19 @@ def _more_template_checks(settings: Settings, statuses: dict[str, str]) -> list[
     ]
 
 
-def check_on_call(settings: Settings) -> Check:
+def check_on_call(settings: Settings, now: datetime | None = None) -> Check:
     label = "On-call number"
-    if not settings.on_call_number:
+    number = settings.build_schedule().on_call_number(now or datetime.now(UTC), settings.on_call_number)
+    if not number:
+        if settings.on_call_schedule:
+            return _check(
+                "on_call",
+                label,
+                WARN,
+                "No on-call number is set for today, so an emergency cannot be put through to a person.",
+                "Set ON_CALL_NUMBER as the fallback or add today to ON_CALL_SCHEDULE, "
+                "then run python -m receptionist.cli agent update.",
+            )
         return _check(
             "on_call",
             label,
@@ -365,7 +388,9 @@ def check_on_call(settings: Settings) -> Check:
             "ON_CALL_NUMBER is not set, so an emergency cannot be put through to a person.",
             "Set ON_CALL_NUMBER to a full number such as +12125550100 and run python -m receptionist.cli agent update.",
         )
-    return _check("on_call", label, OK, f"Emergencies go to {mask_phone(settings.on_call_number)}.")
+    if settings.on_call_schedule:
+        return _check("on_call", label, OK, f"On call now: {mask_phone(number)}.")
+    return _check("on_call", label, OK, f"Emergencies go to {mask_phone(number)}.")
 
 
 SENT_CHECKS = (
@@ -451,6 +476,7 @@ async def run_checks(
     gateway: SmsGateway,
     llm: LLM | None,
     llm_check: Callable[[], Awaitable[Check]] | None = None,
+    now: datetime | None = None,
 ) -> list[Check]:
     """Runs every check against the real account. A failing check never stops the others."""
     llm_task = asyncio.ensure_future(llm_check() if llm_check else _llm_check(settings, llm))
@@ -498,7 +524,7 @@ async def run_checks(
             except Exception as exc:
                 checks.append(_failed("sms_template", "Confirmation template", exc))
     checks.append(await llm_task)
-    checks.append(check_on_call(settings))
+    checks.append(check_on_call(settings, now))
     return _order(checks)
 
 

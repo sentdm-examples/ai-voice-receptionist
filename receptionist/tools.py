@@ -291,8 +291,9 @@ class ToolBox:
     def _answering(self) -> tuple[str, str] | None:
         """Who a dangerous call goes to: the on-call number when one is set, and otherwise the office while it is
         open. When neither can take it, the ticket is flagged for the office."""
-        if self.on_call:
-            return self.on_call, "the on-call team"
+        number = self.schedule.on_call_number(self.clock.now(), self.on_call or "")
+        if number:
+            return number, "the on-call team"
         if self.front_desk and self.schedule.is_open(self.clock.now()):
             return self.front_desk, "the office"
         return None

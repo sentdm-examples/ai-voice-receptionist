@@ -42,11 +42,14 @@ class AgentSpec:
     websocket_url: str | None = None
     dial_in: bool = False
     on_call: str | None = None
+    scheduled_on_call: tuple[str, ...] = ()
 
     @property
     def targets(self) -> list[str]:
-        """The numbers the agent may transfer to: the front desk, and the on-call number of the tenant line."""
-        return list(dict.fromkeys(number for number in (self.front_desk, self.on_call) if number))
+        """The numbers the agent may transfer to: the front desk and every on-call number of the tenant line."""
+        return list(
+            dict.fromkeys(number for number in (self.front_desk, self.on_call, *self.scheduled_on_call) if number)
+        )
 
 
 @dataclass(frozen=True)
@@ -226,7 +229,8 @@ def agent_body(spec: AgentSpec) -> dict[str, Any]:
     }
     if spec.targets:
         body["transfer_targets"] = [{"kind": "number", "value": number} for number in spec.targets]
-        body["fallback"] = {"kind": "number", "value": spec.on_call or spec.targets[0]}
+        fallback = spec.on_call or (spec.scheduled_on_call[0] if spec.scheduled_on_call else None)
+        body["fallback"] = {"kind": "number", "value": fallback or spec.targets[0]}
     if spec.websocket_url:
         body["websocket_url"] = spec.websocket_url
     return body

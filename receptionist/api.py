@@ -132,6 +132,7 @@ async def get_readiness(state: State, refresh: bool = False) -> ReadinessView:
         state.gateway,
         state.llm,
         llm_check=lambda: _cached_llm_check(state, refresh),
+        now=state.clock.now(),
     )
     return ReadinessView(
         status=overall(checks),

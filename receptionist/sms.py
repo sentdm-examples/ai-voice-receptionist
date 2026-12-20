@@ -133,12 +133,13 @@ class WorkOrderSms:
         order = self.work_orders.get(ticket)
         if order is None:
             return SmsOutcome(False, "The ticket does not exist, so no alert was sent.", skipped=True)
-        if not self.on_call:
+        number = self.work_orders.schedule.on_call_number(self.work_orders.clock.now(), self.on_call or "")
+        if not number:
             self.work_orders.mark_needs_office(order.ticket, "Urgent ticket, and no on-call number is set.")
             return SmsOutcome(False, "No on-call number is set, so no alert was sent.", skipped=True)
         template = resolve_template(self.gateway, self.alert_templates)
         request = SendRequest(
-            to=self.on_call,
+            to=number,
             template=template,
             parameters={
                 "business_name": self.business_name,

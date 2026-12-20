@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -19,10 +21,12 @@ from receptionist.config import (
     Settings,
     load_settings,
 )
+from receptionist.phone import mask_phone
+from receptionist.readiness import OK, WARN, check_agent, check_on_call
 from receptionist.schedule import TriageRule
-from receptionist.sentclient import AgentSpec, agent_body
+from receptionist.sentclient import AgentInfo, AgentSpec, agent_body
 
-from .conftest import FRONT_DESK, ON_CALL, World
+from .conftest import AGENT_ID, FRONT_DESK, ON_CALL, Env, FakeClock, World, say
 
 
 def settings(**overrides: Any) -> Settings:
@@ -295,3 +299,177 @@ def test_the_template_files_are_valid_sent_definitions() -> None:
             assert variable["props"]["variableType"] == "text"
             assert variable["props"]["sample"]
         assert body["template"].count(":variable}}") == len(variables)
+
+
+SCHEDULE = "Mon-Thu:+12125550100; Fri-Sun:+12125550101"
+MON = "+12125550100"
+FRI = "+12125550101"
+
+
+def test_the_on_call_schedule_defaults_to_empty_and_accepts_ranges() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    assert settings().on_call_schedule == ""
+    assert settings(on_call_schedule="  ").on_call_schedule == ""
+    assert settings(on_call_schedule=SCHEDULE).on_call_schedule == SCHEDULE
+
+
+@pytest.mark.parametrize("value", ["Funday:+12125550100", "Mon:", "Mon:+1415"])
+def test_a_malformed_on_call_schedule_stops_startup_and_names_the_entry(value: str) -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    with pytest.raises(ConfigError) as error:
+        load_settings(on_call_schedule=value)
+    message = str(error.value)
+    assert message.startswith("ON_CALL_SCHEDULE: ")
+    assert value in message
+    if value == "Mon:+1415":
+        assert "full international number" in message
+
+
+def test_a_scheduled_number_error_suggests_the_full_number() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    with pytest.raises(ConfigError) as error:
+        load_settings(on_call_schedule="Mon:415-555-0100")
+    message = str(error.value)
+    assert message.startswith("ON_CALL_SCHEDULE: ")
+    assert "Mon:415-555-0100" in message
+    assert "Did you mean +14155550100?" in message
+
+
+def test_a_weekday_listed_twice_in_the_schedule_is_refused() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    with pytest.raises(ConfigError) as error:
+        load_settings(on_call_schedule="Mon-Thu:+12125550100; Wed:+12125550101")
+    message = str(error.value)
+    assert message.startswith("ON_CALL_SCHEDULE: ")
+    assert "Wed:+12125550101" in message
+
+
+def test_the_schedule_resolves_the_on_call_number_from_settings() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    config = settings(on_call_number=ON_CALL, on_call_schedule="Fri-Sun:+12125550101")
+    schedule = config.build_schedule()
+    assert schedule.on_call_number(datetime(2026, 12, 4, 15, tzinfo=UTC), config.on_call_number) == FRI
+    assert schedule.on_call_number(datetime(2026, 12, 7, 15, tzinfo=UTC), config.on_call_number) == ON_CALL
+
+
+def test_warnings_never_contain_scheduled_on_call_numbers() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    config = settings(on_call_schedule=SCHEDULE)
+    assert not any(warning.startswith("ON_CALL_NUMBER is not set") for warning in config.line_warnings())
+    text = " ".join(config.startup_warnings())
+    assert "2125550100" not in text
+    assert "2125550101" not in text
+
+
+def test_the_agent_includes_every_scheduled_on_call_number_as_a_target() -> None:
+    assert "scheduled_on_call" in {field.name for field in dataclasses.fields(AgentSpec)}
+    spec = AgentSpec(
+        "Line",
+        "emma",
+        "en-US",
+        600,
+        5,
+        FRONT_DESK,
+        on_call=ON_CALL,
+        scheduled_on_call=(MON, FRI),
+    )
+    assert spec.targets == [FRONT_DESK, ON_CALL, MON, FRI]
+    body = agent_body(spec)
+    assert body["transfer_targets"] == [
+        {"kind": "number", "value": FRONT_DESK},
+        {"kind": "number", "value": ON_CALL},
+        {"kind": "number", "value": MON},
+        {"kind": "number", "value": FRI},
+    ]
+
+
+def test_the_cli_agent_record_lists_scheduled_on_call_numbers() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    spec = cli.agent_spec(tenant(front_desk_number=FRONT_DESK, on_call_number=ON_CALL, on_call_schedule=SCHEDULE))
+    assert spec.scheduled_on_call == (MON, FRI)
+    assert spec.targets == [FRONT_DESK, ON_CALL, MON, FRI]
+
+
+def test_a_schedule_alone_is_a_target_and_the_fallback() -> None:
+    assert "scheduled_on_call" in {field.name for field in dataclasses.fields(AgentSpec)}
+    body = agent_body(AgentSpec("Line", "emma", "en-US", 600, 5, scheduled_on_call=(MON, FRI)))
+    assert body["transfer_targets"] == [{"kind": "number", "value": MON}, {"kind": "number", "value": FRI}]
+    assert body["fallback"] == {"kind": "number", "value": MON}
+
+
+def test_readiness_shows_the_masked_number_on_call_now() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    config = tenant(front_desk_number=FRONT_DESK, on_call_number=ON_CALL, on_call_schedule=SCHEDULE)
+    friday = check_on_call(config, now=datetime(2026, 12, 4, 15, tzinfo=UTC))
+    assert friday.status == OK
+    assert "on call now" in friday.detail.lower()
+    assert mask_phone(FRI) in friday.detail
+    assert FRI not in friday.detail
+    monday = check_on_call(config, now=datetime(2026, 12, 7, 15, tzinfo=UTC))
+    assert mask_phone(MON) in monday.detail
+    assert MON not in monday.detail
+
+
+def test_readiness_keeps_the_default_detail_without_a_schedule() -> None:
+    check = check_on_call(tenant(on_call_number=ON_CALL))
+    assert check.detail == "Emergencies go to +1 *** *** 0188."
+
+
+def test_admin_readiness_uses_the_app_clock_for_the_on_call_number(make_env: Callable[..., Env]) -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    clock = FakeClock(datetime(2026, 12, 4, 15, tzinfo=UTC))
+    env = make_env(
+        say("ok"),
+        clock=clock,
+        front_desk_number=FRONT_DESK,
+        on_call_number=ON_CALL,
+        on_call_schedule=SCHEDULE,
+    )
+    env.admin.agents = [
+        AgentInfo(
+            id=AGENT_ID,
+            name="Cedar Court Apartments receptionist",
+            session_type="text",
+            tools=["hangup", "transfer"],
+            transfer_targets=[FRONT_DESK, ON_CALL, MON, FRI],
+            fallback=ON_CALL,
+        )
+    ]
+    body = env.client.get("/api/admin/readiness").json()
+    check = next(item for item in body["checks"] if item["id"] == "on_call")
+    assert check["status"] == OK
+    assert "on call now" in check["detail"].lower()
+    assert mask_phone(FRI) in check["detail"]
+    assert FRI not in check["detail"]
+    clock.set(datetime(2026, 12, 7, 15, tzinfo=UTC))
+    body = env.client.get("/api/admin/readiness").json()
+    check = next(item for item in body["checks"] if item["id"] == "on_call")
+    assert mask_phone(MON) in check["detail"]
+    assert MON not in check["detail"]
+
+
+def test_the_agent_must_include_scheduled_on_call_numbers() -> None:
+    assert "on_call_schedule" in Settings.model_fields
+    config = tenant(
+        sent_voice_agent_id=AGENT_ID,
+        front_desk_number=FRONT_DESK,
+        on_call_number=ON_CALL,
+        on_call_schedule=SCHEDULE,
+    )
+    incomplete = AgentInfo(
+        id=AGENT_ID,
+        name=config.agent_name,
+        session_type="text",
+        tools=["hangup", "transfer"],
+        transfer_targets=[FRONT_DESK, ON_CALL],
+        fallback=ON_CALL,
+    )
+    check, _ = check_agent(config, [incomplete])
+    assert check.status == WARN
+    assert mask_phone(FRI) in check.detail
+    assert FRI not in check.detail
+    assert check.fix is not None
+    assert "scheduled on-call" in check.fix
+    complete = dataclasses.replace(incomplete, transfer_targets=[FRONT_DESK, ON_CALL, MON, FRI])
+    check, _ = check_agent(config, [complete])
+    assert check.status == OK

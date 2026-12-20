@@ -18,6 +18,7 @@ from .schedule import (
     Windows,
     parse_dates,
     parse_hours,
+    parse_on_call_schedule,
     parse_triage_rules,
 )
 
@@ -137,6 +138,7 @@ class Settings(BaseSettings):
     default_country_code: str = "+1"
     front_desk_number: str = ""
     on_call_number: str = ""
+    on_call_schedule: str = ""
     browser_call_text_number: str = ""
     maintenance_rules: str = DEFAULT_MAINTENANCE_RULES
     duplicate_window_minutes: int = 120
@@ -262,6 +264,15 @@ class Settings(BaseSettings):
     @classmethod
     def _on_call(cls, value: str) -> str:
         return _full_number(value, "on-call number")
+
+    @field_validator("on_call_schedule")
+    @classmethod
+    def _on_call_schedule(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        parse_on_call_schedule(value, lambda number, entry: _full_number(number, "on-call number"))
+        return value
 
     @field_validator("browser_call_text_number")
     @classmethod
@@ -497,11 +508,20 @@ class Settings(BaseSettings):
     def closed_day_set(self) -> frozenset[date]:
         return parse_dates(self.closed_dates)
 
+    @property
+    def parsed_on_call(self) -> dict[int, str]:
+        return parse_on_call_schedule(self.on_call_schedule)
+
+    @property
+    def on_call_numbers(self) -> list[str]:
+        return list(dict.fromkeys(self.parsed_on_call.values()))
+
     def build_schedule(self) -> Schedule:
         return Schedule(
             timezone=self.business_timezone,
             windows=self.opening_windows,
             closed_dates=self.closed_day_set,
+            on_call=self.parsed_on_call,
         )
 
     def work_order_candidates(self) -> list[str]:
@@ -552,7 +572,7 @@ class Settings(BaseSettings):
     def line_warnings(self) -> list[str]:
         """What is missing for the maintenance line to work as a tenant expects."""
         warnings: list[str] = []
-        if not self.on_call_number:
+        if not self.on_call_number and not self.on_call_schedule:
             warnings.append(
                 "ON_CALL_NUMBER is not set. An emergency cannot be put through to a person. "
                 "The ticket is still logged and flagged for the office."

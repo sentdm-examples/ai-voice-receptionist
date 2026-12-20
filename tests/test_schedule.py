@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
+from receptionist import schedule as schedule_module
 from receptionist.schedule import (
     Schedule,
     format_clock,
@@ -156,3 +157,67 @@ def test_hours_summary_lists_every_day() -> None:
 def test_hours_summary_joins_the_windows_of_a_day() -> None:
     summary = make("mon 08:00-12:00; mon 13:00-17:00").hours_summary()
     assert summary.startswith("Monday: 8:00 AM to 12:00 PM and 1:00 PM to 5:00 PM")
+
+
+def test_parse_on_call_schedule_reads_weekday_ranges_lists_and_case() -> None:
+    parser = getattr(schedule_module, "parse_on_call_schedule", None)
+    assert parser is not None
+    found = parser("Mon-Thu:+12125550100; Fri-Sun:+12125550101")
+    assert found == {
+        0: "+12125550100",
+        1: "+12125550100",
+        2: "+12125550100",
+        3: "+12125550100",
+        4: "+12125550101",
+        5: "+12125550101",
+        6: "+12125550101",
+    }
+    assert parser("  ") == {}
+    assert parser("Monday,Wed:+12125550100") == {0: "+12125550100", 2: "+12125550100"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Funday:+12125550100", "Fri-Mon:+12125550100", "Mon:", "Mon+12125550100"],
+)
+def test_parse_on_call_schedule_rejects_malformed_entries_and_names_the_entry(text: str) -> None:
+    parser = getattr(schedule_module, "parse_on_call_schedule", None)
+    assert parser is not None
+    with pytest.raises(ValueError, match="on-call entry") as error:
+        parser(text)
+    assert text in str(error.value)
+
+
+def test_parse_on_call_schedule_rejects_duplicate_weekdays() -> None:
+    parser = getattr(schedule_module, "parse_on_call_schedule", None)
+    assert parser is not None
+    with pytest.raises(ValueError, match="Monday") as error:
+        parser("Mon:+12125550100; mon:+12125550101")
+    assert "mon:+12125550101" in str(error.value)
+
+
+def test_on_call_schedule_resolves_in_business_time_and_falls_back() -> None:
+    assert hasattr(Schedule, "on_call_number")
+    schedule = make(on_call={0: "+12125550100", 4: "+12125550101"})
+    assert schedule.on_call_number(utc("2026-12-04", 15)) == "+12125550101"
+    assert schedule.on_call_number(utc("2026-12-07", 15)) == "+12125550100"
+    assert schedule.on_call_number(utc("2026-12-02", 15), "+14155550188") == "+14155550188"
+
+
+def test_after_midnight_calls_count_for_the_previous_weekdays_shift() -> None:
+    assert hasattr(Schedule, "on_call_number")
+    schedule = make(
+        on_call={
+            0: "+12125550100",
+            1: "+12125550100",
+            2: "+12125550100",
+            3: "+12125550100",
+            4: "+12125550101",
+            5: "+12125550101",
+            6: "+12125550101",
+        }
+    )
+    assert schedule.on_call_number(utc("2026-12-07", 7)) == "+12125550101"
+    assert schedule.on_call_number(utc("2026-12-07", 10, 59)) == "+12125550101"
+    assert schedule.on_call_number(utc("2026-12-07", 11)) == "+12125550100"
+    assert schedule.on_call_number(utc("2026-12-07", 4, 30)) == "+12125550101"

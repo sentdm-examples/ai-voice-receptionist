@@ -77,6 +77,7 @@ def agent_spec(
         websocket_url=websocket_url,
         dial_in=dial_in,
         on_call=settings.on_call_number or None,
+        scheduled_on_call=tuple(settings.on_call_numbers),
     )
 
 
@@ -378,7 +379,8 @@ async def chat_command(settings: Settings, caller: str | None) -> int:
         return _fail("LLM_API_KEY is not set. Chat uses your real language model, so it needs a key.")
     scratch = settings.model_copy(update={"database_url": "sqlite:///:memory:", "sent_voice_agent_id": ""})
     state = build_state(scratch, gateway=ConsoleSms(), admin=None, llm=create_llm(scratch))
-    names = {settings.on_call_number: "the on-call team"} if settings.on_call_number else None
+    on_call_numbers = dict.fromkeys(number for number in (settings.on_call_number, *settings.on_call_numbers) if number)
+    names = dict.fromkeys(on_call_numbers, "the on-call team") or None
     port = ConsolePort(names)
     ctx = CallContext(call_id="chat", caller=caller)
     await asyncio.to_thread(state.call_log.session_started, "chat", "chat", caller, None, state.clock.now())

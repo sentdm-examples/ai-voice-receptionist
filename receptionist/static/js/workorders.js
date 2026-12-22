@@ -73,6 +73,19 @@ export const WORK_ORDER_TABS = [
   { id: 'all', label: 'All', match: () => true },
 ];
 
+/**
+ * Whether a ticket matches the text typed in the search field. Only what the row shows is searched:
+ * ticket, unit, tenant name and category, ignoring case. The phone number is not searched.
+ * @param {{ ticket: string, unit: string, tenantName: string, category: string }} order
+ * @param {string} query
+ * @returns {boolean}
+ */
+export function workOrderMatchesSearch(order, query) {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return true;
+  return [order.ticket, order.unit, order.tenantName, order.category].some((field) => field.toLowerCase().includes(needle));
+}
+
 const EMPTY = {
   open: ['No open work orders', 'Work orders the assistant logs on a call appear here, emergencies first.'],
   attention: ['Nothing needs attention', 'Every open ticket has a text that went out and nothing is flagged for the office.'],
@@ -117,11 +130,16 @@ function renderRow(order, index, animate, onDetails) {
  * @param {string} tab
  * @param {boolean} animate
  * @param {(order: WorkOrder) => void} onDetails
+ * @param {string} [query] text typed in the search field; empty shows every ticket of the tab
  */
-export function renderWorkOrders(container, orders, tab, animate, onDetails) {
+export function renderWorkOrders(container, orders, tab, animate, onDetails, query = '') {
   const active = WORK_ORDER_TABS.find((entry) => entry.id === tab) ?? WORK_ORDER_TABS[0];
-  const shown = orders.filter(active.match);
+  const shown = orders.filter(active.match).filter((order) => workOrderMatchesSearch(order, query));
   if (shown.length === 0) {
+    if (query.trim() !== '') {
+      replace(container, emptyState('No ticket matches', 'Try a ticket number, a unit, a tenant name or a category.'));
+      return;
+    }
     const [title, text] = EMPTY[/** @type {keyof typeof EMPTY} */ (active.id)];
     replace(container, emptyState(title, text));
     return;

@@ -234,6 +234,7 @@ Every setting is an environment variable, and [.env.example](.env.example) lists
 | `MAX_CALL_SECONDS` | The longest call. 600 in `connect` mode and 270 in `serve` mode when empty. |
 | `MAX_CONCURRENT_CALLS` | The most calls at once for one instance. 5 by default. |
 | `MAX_UTTERANCE_CHARS` | The longest caller utterance that is sent to the model. 500 by default. |
+| `CALL_RETENTION_DAYS` | How many days to keep ended calls, with their transcripts and events. 0 by default, which keeps everything. 3650 at most. |
 | `SILENCE_SECONDS` | How long a caller can be silent before the assistant asks if they are still there. 20 by default. |
 | `FILLER_SECONDS` | How long the model can take before the assistant says "One moment." 4 by default. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | `anthropic` or `openai`, the key, the model and an optional compatible base URL. |

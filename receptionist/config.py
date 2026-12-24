@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     max_call_seconds: int = 600
     max_concurrent_calls: int = 5
     max_utterance_chars: int = 500
+    call_retention_days: int = 0
     silence_seconds: float = 20.0
     filler_seconds: float = 4.0
 
@@ -247,6 +248,13 @@ class Settings(BaseSettings):
     @classmethod
     def _closed(cls, value: str) -> str:
         parse_dates(value)
+        return value
+
+    @field_validator("call_retention_days")
+    @classmethod
+    def _retention(cls, value: int) -> int:
+        if not 0 <= value <= 3650:
+            raise ValueError("The call retention must be between 0 (keep calls) and 3650 days.")
         return value
 
     @field_validator("default_country_code")

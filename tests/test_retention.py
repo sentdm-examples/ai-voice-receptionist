@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from receptionist import main
+from receptionist import main, webhooks
 from receptionist.config import Settings
 from receptionist.models import Call, CallEvent, CallTurn, OfficeMessage, WorkOrder
 
@@ -102,8 +102,12 @@ def test_prune_keeps_the_work_orders_and_office_messages_of_a_deleted_call(world
 
     assert call_ids(world) == set()
     with world.state.db.session() as session:
-        assert session.get(WorkOrder, order_id).call_id == "old"
-        assert session.get(OfficeMessage, message_id).call_id == "old"
+        kept_order = session.get(WorkOrder, order_id)
+        assert kept_order is not None
+        assert kept_order.call_id == "old"
+        kept_message = session.get(OfficeMessage, message_id)
+        assert kept_message is not None
+        assert kept_message.call_id == "old"
 
 
 def test_retention_of_zero_keeps_everything(make_world: Callable[..., World]) -> None:
@@ -167,7 +171,7 @@ async def test_a_failing_webhook_prune_still_prunes_old_calls(
     def broken(_state: object) -> int:
         raise RuntimeError("webhook table is locked")
 
-    monkeypatch.setattr(main.webhooks, "prune", broken)
+    monkeypatch.setattr(webhooks, "prune", broken)
     await main._prune_forever(world.state, repeat=False)
 
     assert call_ids(world) == set()

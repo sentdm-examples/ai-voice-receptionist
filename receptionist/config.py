@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .phone import is_e164, normalize_phone
 from .schedule import (
+    DAY_NAMES,
     Schedule,
     TriageRule,
     Windows,
@@ -536,6 +537,15 @@ class Settings(BaseSettings):
     def parsed_on_call(self) -> dict[int, str]:
         return parse_on_call_schedule(self.on_call_schedule)
 
+    def uncovered_on_call_days(self) -> list[str]:
+        """Weekday names, in week order, that have no scheduled on-call number."""
+        if self.on_call_number:
+            return []
+        if not self.on_call_schedule:
+            return []
+        scheduled = set(self.parsed_on_call.keys())
+        return [DAY_NAMES[i] for i in range(7) if i not in scheduled]
+
     @property
     def on_call_numbers(self) -> list[str]:
         return list(dict.fromkeys(self.parsed_on_call.values()))
@@ -601,6 +611,17 @@ class Settings(BaseSettings):
                 "ON_CALL_NUMBER is not set. An emergency cannot be put through to a person. "
                 "The ticket is still logged and flagged for the office."
             )
+
+        if self.on_call_schedule and not self.on_call_number:
+            uncovered = self.uncovered_on_call_days()
+            if uncovered:
+                days_text = uncovered[0] if len(uncovered) == 1 else ", ".join(uncovered[:-1]) + f" and {uncovered[-1]}"
+                warnings.append(
+                    f"ON_CALL_SCHEDULE has no number for {days_text}, and ON_CALL_NUMBER is not set. "
+                    "An emergency on those days is not put through to a person. "
+                    "The ticket is still logged and flagged for the office."
+                )
+
         if self.business_name == DEFAULT_BUSINESS_NAME:
             warnings.append(
                 f"BUSINESS_NAME is still {DEFAULT_BUSINESS_NAME}, the sample name. "

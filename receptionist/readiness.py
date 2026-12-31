@@ -388,6 +388,18 @@ def check_on_call(settings: Settings, now: datetime | None = None) -> Check:
             "ON_CALL_NUMBER is not set, so an emergency cannot be put through to a person.",
             "Set ON_CALL_NUMBER to a full number such as +12125550100 and run python -m receptionist.cli agent update.",
         )
+    uncovered = settings.uncovered_on_call_days()
+    if uncovered:
+        days_text = uncovered[0] if len(uncovered) == 1 else ", ".join(uncovered[:-1]) + f" and {uncovered[-1]}"
+        return _check(
+            "on_call",
+            label,
+            WARN,
+            f"On call now: {mask_phone(number)}. ON_CALL_SCHEDULE has no number for {days_text}, "
+            "and ON_CALL_NUMBER is not set. An emergency on those days is not put through to a person.",
+            "Set ON_CALL_NUMBER as the fallback or add the missing days to ON_CALL_SCHEDULE, "
+            "then run python -m receptionist.cli agent update.",
+        )
     if settings.on_call_schedule:
         return _check("on_call", label, OK, f"On call now: {mask_phone(number)}.")
     return _check("on_call", label, OK, f"Emergencies go to {mask_phone(number)}.")

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime
 from typing import Any
 
 import pytest
+from pytz import UTC  # type: ignore[import-untyped]
 
 from receptionist import cli
 from receptionist.cli import ConsolePort, templates_command
@@ -264,3 +266,10 @@ def test_the_chat_console_names_the_on_call_team(capsys: pytest.CaptureFixture[s
     out = capsys.readouterr().out
     assert "[The call would be transferred to the on-call team, +1 *** *** 0188.]" in out
     assert "[The call would be transferred to the front desk, +1 *** *** 0199.]" in out
+
+
+def test_check_on_call_warns_on_wednesday_when_weekend_uncovered() -> None:
+    config = tenant(on_call_number="", on_call_schedule="Mon-Fri:+12125550100")
+    check = check_on_call(config, now=datetime(2026, 12, 2, 15, tzinfo=UTC))
+    assert check.status == WARN
+    assert "Saturday and Sunday" in check.detail

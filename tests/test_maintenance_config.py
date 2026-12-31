@@ -473,3 +473,49 @@ def test_the_agent_must_include_scheduled_on_call_numbers() -> None:
     complete = dataclasses.replace(incomplete, transfer_targets=[FRONT_DESK, ON_CALL, MON, FRI])
     check, _ = check_agent(config, [complete])
     assert check.status == OK
+
+
+def test_uncovered_on_call_days_is_empty_with_fallback_number() -> None:
+    config = tenant(on_call_number=ON_CALL, on_call_schedule="Mon-Fri:+12125550100")
+    assert config.uncovered_on_call_days() == []
+
+
+def test_uncovered_on_call_days_is_empty_without_schedule() -> None:
+    config = tenant(on_call_schedule="")
+    assert config.uncovered_on_call_days() == []
+
+
+def test_uncovered_on_call_days_names_saturday_and_sunday_for_mon_fri() -> None:
+    config = tenant(on_call_schedule="Mon-Fri:+12125550100")
+    assert config.uncovered_on_call_days() == ["Saturday", "Sunday"]
+
+
+def test_uncovered_on_call_days_names_one_missing_day() -> None:
+    config = tenant(on_call_schedule="Mon-Tue:+12125550100; Thu-Sun:+12125550101")
+    assert config.uncovered_on_call_days() == ["Wednesday"]
+
+
+def test_line_warnings_names_uncovered_days_without_fallback() -> None:
+    config = tenant(on_call_schedule="Mon-Fri:+12125550100")
+    warnings = config.line_warnings()
+    new_warnings = [w for w in warnings if "ON_CALL_SCHEDULE has no number" in w]
+    assert len(new_warnings) == 1
+    assert "Saturday and Sunday" in new_warnings[0]
+
+
+def test_line_warnings_no_new_warning_when_schedule_covers_all_days() -> None:
+    config = tenant(on_call_schedule="Mon-Sun:+12125550100")
+    warnings = config.line_warnings()
+    assert not any("ON_CALL_SCHEDULE has no number" in w for w in warnings)
+
+
+def test_line_warnings_no_new_warning_when_fallback_is_set() -> None:
+    config = tenant(on_call_number=ON_CALL, on_call_schedule="Mon-Fri:+12125550100")
+    warnings = config.line_warnings()
+    assert not any("ON_CALL_SCHEDULE has no number" in w for w in warnings)
+
+
+def test_line_warnings_do_not_contain_phone_numbers() -> None:
+    config = tenant(on_call_schedule="Mon-Fri:+12125550100")
+    text = " ".join(config.line_warnings())
+    assert "2125550100" not in text

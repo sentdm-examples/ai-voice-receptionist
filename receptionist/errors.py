@@ -17,6 +17,15 @@ class MissingApiKeyError(Exception):
     pass
 
 
+class AcceptedWithoutId(RuntimeError):
+    """Sent accepted the request but the answer named no message id.
+
+    The text may exist, so a retry has to reuse the idempotency key. A plain
+    RuntimeError stays a definite failure, which keeps the tests and the callers
+    that only mean "the gateway broke" on the rotating path.
+    """
+
+
 @dataclass(frozen=True)
 class Explained:
     message: str
@@ -119,6 +128,22 @@ def _body_error(exc: sent_dm.APIStatusError) -> tuple[str | None, str | None, st
         message if isinstance(message, str) else None,
         spelled,
     )
+
+
+def ambiguous_failure(exc: Exception) -> bool:
+    """True when the request may have reached Sent and been accepted.
+
+    A timeout, a dropped connection, a 5xx or an answer with no message id
+    leaves the outcome unknown: Sent may have sent the text. The same
+    idempotency key must go out again so a retry cannot send it twice. Every
+    other failure is a definite rejection, where a new key is right because the
+    first request never landed.
+    """
+    if isinstance(exc, AcceptedWithoutId | sent_dm.APITimeoutError | sent_dm.APIConnectionError):
+        return True
+    # Only a 4xx is Sent saying it refused the request; a 5xx says nothing about
+    # whether the send was applied.
+    return isinstance(exc, sent_dm.APIStatusError) and exc.status_code >= 500
 
 
 def explain_exception(exc: Exception) -> Explained:

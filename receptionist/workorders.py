@@ -47,6 +47,7 @@ TICKET_TEXT = re.compile(r"^(?:WO[\s-]?)?(\d{4,9})$", re.IGNORECASE)
 MIN_DESCRIPTION = 3
 MAX_DESCRIPTION = 500
 MAX_STORED_DESCRIPTION = 2000
+REFUSED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
 NAME_PUNCTUATION = frozenset(" '-.")
 PUNCTUATION_RUN = re.compile(r"[ '\-.]{3,}")
 CSV_COLUMNS = ("ticket", "created", "urgency", "status", "category", "unit", "tenant", "description", "text status")
@@ -145,7 +146,10 @@ def unit_key(unit: str) -> str:
 
 
 def clean_description(raw: str) -> str:
-    text = " ".join(raw.split())
+    words = (
+        "".join(char for char in word if unicodedata.category(char) not in REFUSED_CATEGORIES) for word in raw.split()
+    )
+    text = " ".join(word for word in words if word)
     if len(text) < MIN_DESCRIPTION:
         raise RuleViolation("invalid_description", "Ask the caller to describe the problem in a few words.")
     if len(text) > MAX_DESCRIPTION:

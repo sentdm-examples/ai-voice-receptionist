@@ -128,13 +128,15 @@ async def test_the_model_is_told_the_tenant_rules_and_offered_the_tenant_tools(
     assert "The office is open right now." in request.system
 
 
+@pytest.mark.parametrize("description", ["I smell gas near the stove", "I smell gas\x00 near the stove"])
 @pytest.mark.anyio
 async def test_a_gas_smell_gets_one_safety_line_and_a_transfer_to_the_on_call_number(
     make_world: Callable[..., World],
+    description: str,
 ) -> None:
     world = make_world(
         say("Is there a gas smell, a carbon monoxide alarm, water near outlets or fire?"),
-        call("report_issue", issue(category="Pests", description="I smell gas near the stove", gas_smell=True)),
+        call("report_issue", issue(category="Pests", description=description, gas_smell=True)),
         on_call_number=ON_CALL,
     )
     conversation, port = await started(world)
@@ -147,6 +149,7 @@ async def test_a_gas_smell_gets_one_safety_line_and_a_transfer_to_the_on_call_nu
     assert conversation.stats.ended_by == "transferred"
     assert conversation.ctx.outcome == "transferred"
     [row] = orders(world)
+    assert row.description == "I smell gas near the stove"
     assert (row.urgency, row.action, row.category, row.needs_office) == ("emergency", "transfer", "Pests", False)
     assert [text.to for text in world.sms.requests] == [CALLER]
 

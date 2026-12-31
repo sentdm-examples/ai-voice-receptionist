@@ -92,6 +92,13 @@ def test_descriptions_have_a_least_and_a_most() -> None:
         clean_description("x" * 501)
 
 
+def test_description_filters_controls_after_splitting_whitespace() -> None:
+    assert clean_description("Sink\x00 leaks\x07 badly") == "Sink leaks badly"
+    assert clean_description("Café!\n\u202e\u200b\tLea\u202cks") == "Café! Leaks"
+    with pytest.raises(RuleViolation):
+        clean_description("\u200b" * 3)
+
+
 def test_a_report_stores_every_field(world: World) -> None:
     created = report(world, safety=GAS, category="Pests").work_order
     row = stored(world, created.ticket)

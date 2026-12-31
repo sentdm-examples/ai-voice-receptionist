@@ -20,14 +20,13 @@ from .db import Database
 from .models import MESSAGE_OFFSET, OfficeMessage
 from .phone import is_e164
 from .schedule import RuleViolation
-from .workorders import clean_name
+from .workorders import REFUSED_CATEGORIES, clean_name
 
 TOPICS = ("leasing", "rent", "complaint", "other")
 STATUSES = ("open", "handled")
 REFERENCE_TEXT = re.compile(r"^(?:MSG[\s-]?)?(\d{4,9})$", re.IGNORECASE)
 MIN_BODY = 1
 MAX_BODY = 600
-REFUSED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
 
 
 def clean_topic(raw: str) -> str:
